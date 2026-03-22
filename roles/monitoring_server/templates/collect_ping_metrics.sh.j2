@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+METRICS_DIR="${1:-{{ monitoring_custom_metrics_dir }}}"
+OUTPUT_FILE="${METRICS_DIR}/ping.prom"
+TMP_FILE="$(mktemp "${OUTPUT_FILE}.XXXXXX")"
+STATE_DIR="${METRICS_DIR}/.state/ping"
+NOW_TS="$(date +%s)"
+
+cleanup() {
+  rm -f "$TMP_FILE"
+}
+trap cleanup EXIT
+mkdir -p "$STATE_DIR"
+
+sanitize_filename() {
+  printf '%s' "$1" | tr -cs 'A-Za-z0-9._-' '_'
+}
+
+cat <<'METRICS' > "$TMP_FILE"
+# HELP homelab_ping_up Whether a ping target is reachable (1 reachable, 0 unreachable).
+# TYPE homelab_ping_up gauge
+# HELP homelab_ping_rtt_ms Ping latency in milliseconds.
+# TYPE homelab_ping_rtt_ms gauge
+# HELP homelab_ping_down_for_seconds Consecutive downtime duration in seconds for a ping target.
+# TYPE homelab_ping_down_for_seconds gauge
+# HELP homelab_ping_targets_configured Number of configured ping targets.
+# TYPE homelab_ping_targets_configured gauge
+METRICS
+
+target_count={{ monitoring_ping_targets | length }}
+echo "homelab_ping_targets_configured ${target_count}" >> "$TMP_FILE"
+
+{% for target in monitoring_ping_targets %}
+{% if target is mapping %}
+{% set target_name = target.name | default(target.address) %}
+{% set target_address = target.address | default(target.name) %}
+{% else %}
+{% set target_name = target %}
+{% set target_address = target %}
+{% endif %}
+state_key="$(sanitize_filename "{{ target_name }}__{{ target_address }}")"
+state_file="${STATE_DIR}/${state_key}.down_since"
+ping_output="$(ping -c 1 -W {{ monitoring_ping_timeout_seconds }} {{ target_address | quote }} 2>/dev/null || true)"
+if [ -n "$ping_output" ]; then
+  rtt="$(printf '%s\n' "$ping_output" | sed -n 's/.*time=\([0-9.]*\).*/\1/p' | head -n 1)"
+  echo "homelab_ping_up{target=\"{{ target_name }}\",address=\"{{ target_address }}\"} 1" >> "$TMP_FILE"
+  echo "homelab_ping_down_for_seconds{target=\"{{ target_name }}\",address=\"{{ target_address }}\"} 0" >> "$TMP_FILE"
+  rm -f "$state_file"
+  if [ -n "$rtt" ]; then
+    echo "homelab_ping_rtt_ms{target=\"{{ target_name }}\",address=\"{{ target_address }}\"} ${rtt}" >> "$TMP_FILE"
+  fi
+else
+  if [ -s "$state_file" ]; then
+    down_since="$(cat "$state_file" 2>/dev/null || true)"
+  else
+    down_since=""
+  fi
+  if [ -z "$down_since" ] || ! printf '%s' "$down_since" | grep -Eq '^[0-9]+$'; then
+    down_since="$NOW_TS"
+    echo "$down_since" > "$state_file"
+  fi
+  down_for_seconds=$((NOW_TS - down_since))
+  echo "homelab_ping_up{target=\"{{ target_name }}\",address=\"{{ target_address }}\"} 0" >> "$TMP_FILE"
+  echo "homelab_ping_down_for_seconds{target=\"{{ target_name }}\",address=\"{{ target_address }}\"} ${down_for_seconds}" >> "$TMP_FILE"
+fi
+{% endfor %}
+
+mv "$TMP_FILE" "$OUTPUT_FILE"

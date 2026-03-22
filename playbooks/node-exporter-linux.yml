@@ -1,0 +1,8 @@
+---
+- name: Install and run node_exporter on Linux and Proxmox hosts
+  hosts: linux_nodes:proxmox_hosts
+  become: true
+  gather_facts: true
+
+  roles:
+    - linux_node_exporter

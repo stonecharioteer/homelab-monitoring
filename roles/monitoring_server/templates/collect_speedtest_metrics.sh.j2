@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+METRICS_DIR="${1:-{{ monitoring_custom_metrics_dir }}}"
+OUTPUT_FILE="${METRICS_DIR}/speedtest.prom"
+TMP_FILE="$(mktemp "${OUTPUT_FILE}.XXXXXX")"
+
+cleanup() {
+  rm -f "$TMP_FILE"
+}
+trap cleanup EXIT
+
+cat <<'METRICS' > "$TMP_FILE"
+# HELP homelab_speedtest_success Whether the last speedtest run succeeded (1 success, 0 failure).
+# TYPE homelab_speedtest_success gauge
+# HELP homelab_speedtest_download_mbps Internet download speed in Mbps.
+# TYPE homelab_speedtest_download_mbps gauge
+# HELP homelab_speedtest_upload_mbps Internet upload speed in Mbps.
+# TYPE homelab_speedtest_upload_mbps gauge
+# HELP homelab_speedtest_ping_ms Internet latency reported by speedtest in milliseconds.
+# TYPE homelab_speedtest_ping_ms gauge
+# HELP homelab_speedtest_last_run_timestamp_seconds Unix timestamp of the last speedtest run.
+# TYPE homelab_speedtest_last_run_timestamp_seconds gauge
+METRICS
+
+run_ts="$(date +%s)"
+if speedtest_output="$(timeout {{ monitoring_speedtest_timeout_seconds }}s speedtest-cli --simple --secure 2>/dev/null)"; then
+  download="$(printf '%s\n' "$speedtest_output" | awk -F': ' '/^Download/ {print $2}' | awk '{print $1}' | head -n 1)"
+  upload="$(printf '%s\n' "$speedtest_output" | awk -F': ' '/^Upload/ {print $2}' | awk '{print $1}' | head -n 1)"
+  ping_ms="$(printf '%s\n' "$speedtest_output" | awk -F': ' '/^Ping/ {print $2}' | awk '{print $1}' | head -n 1)"
+
+  if [ -n "$download" ] && [ -n "$upload" ] && [ -n "$ping_ms" ]; then
+    echo "homelab_speedtest_success 1" >> "$TMP_FILE"
+    echo "homelab_speedtest_download_mbps ${download}" >> "$TMP_FILE"
+    echo "homelab_speedtest_upload_mbps ${upload}" >> "$TMP_FILE"
+    echo "homelab_speedtest_ping_ms ${ping_ms}" >> "$TMP_FILE"
+  else
+    echo "homelab_speedtest_success 0" >> "$TMP_FILE"
+  fi
+else
+  echo "homelab_speedtest_success 0" >> "$TMP_FILE"
+fi
+
+echo "homelab_speedtest_last_run_timestamp_seconds ${run_ts}" >> "$TMP_FILE"
+mv "$TMP_FILE" "$OUTPUT_FILE"

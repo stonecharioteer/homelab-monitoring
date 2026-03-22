@@ -1,0 +1,15 @@
+# Replace sample hosts with your real hosts.
+# `monitoring.home.arpa` is your central Prometheus + Grafana VM.
+
+[monitoring_server]
+monitoring ansible_host=monitoring.home.arpa ansible_user=ubuntu
+
+[linux_nodes]
+# mini-pc-1 ansible_host=mini-pc-1.home.arpa ansible_user=ansible
+# laptop-1 ansible_host=laptop-1.home.arpa ansible_user=ansible
+
+[proxmox_hosts]
+# pve1 ansible_host=pve1.home.arpa ansible_user=root
+
+[mac_nodes]
+# macbook ansible_host=macbook.home.arpa ansible_user=your-mac-user

@@ -1,0 +1,6 @@
+[Unit]
+Description=Collect internet speed metrics for homelab monitoring
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/homelab-monitoring/collect_speedtest_metrics.sh {{ monitoring_custom_metrics_dir }}

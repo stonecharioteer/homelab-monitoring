@@ -1,0 +1,15 @@
+[Unit]
+Description=Prometheus Node Exporter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{ node_exporter_user }}
+Group={{ node_exporter_group }}
+Type=simple
+ExecStart={{ node_exporter_install_dir }}/node_exporter --web.listen-address={{ node_exporter_web_listen_address }}{% if node_exporter_enable_textfile_collector %} --collector.textfile.directory={{ node_exporter_textfile_collector_directory }}{% endif %}{% for arg in node_exporter_extra_args %} {{ arg }}{% endfor %}
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

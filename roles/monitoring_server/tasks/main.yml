@@ -1,0 +1,231 @@
+---
+- name: Install Docker engine and compose tooling (Debian family)
+  when: ansible_os_family == "Debian"
+  block:
+    - name: Install Docker and compose plugin
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+    - name: Use docker compose plugin command
+      ansible.builtin.set_fact:
+        monitoring_compose_command: "docker compose"
+  rescue:
+    - name: Install Docker and legacy docker-compose package
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose
+        state: present
+        update_cache: true
+    - name: Use legacy docker-compose command
+      ansible.builtin.set_fact:
+        monitoring_compose_command: "docker-compose"
+
+- name: Install monitoring utility packages (Debian family)
+  ansible.builtin.apt:
+    name:
+      - iputils-ping
+      - speedtest-cli
+    state: present
+    update_cache: true
+  when: ansible_os_family == "Debian"
+
+- name: Install Docker engine and compose tooling (RedHat family)
+  when: ansible_os_family == "RedHat"
+  block:
+    - name: Install Docker and compose plugin
+      ansible.builtin.dnf:
+        name:
+          - docker
+          - docker-compose-plugin
+        state: present
+    - name: Use docker compose plugin command
+      ansible.builtin.set_fact:
+        monitoring_compose_command: "docker compose"
+  rescue:
+    - name: Install Docker and legacy docker-compose package
+      ansible.builtin.dnf:
+        name:
+          - docker
+          - docker-compose
+        state: present
+    - name: Use legacy docker-compose command
+      ansible.builtin.set_fact:
+        monitoring_compose_command: "docker-compose"
+
+- name: Install monitoring utility packages (RedHat family)
+  ansible.builtin.dnf:
+    name:
+      - iputils
+      - speedtest-cli
+    state: present
+  when: ansible_os_family == "RedHat"
+
+- name: Ensure Docker service is enabled and started
+  ansible.builtin.service:
+    name: docker
+    enabled: true
+    state: started
+
+- name: Ensure monitoring directory structure exists
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ monitoring_stack_dir }}"
+    - "{{ monitoring_stack_dir }}/prometheus"
+    - "{{ monitoring_stack_dir }}/grafana"
+    - "{{ monitoring_stack_dir }}/grafana/provisioning"
+    - "{{ monitoring_stack_dir }}/grafana/provisioning/datasources"
+    - "{{ monitoring_stack_dir }}/grafana/provisioning/dashboards"
+    - "{{ monitoring_stack_dir }}/grafana/dashboards"
+    - "{{ monitoring_custom_metrics_dir }}"
+    - /usr/local/lib/homelab-monitoring
+
+- name: Render docker compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ monitoring_stack_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render Prometheus config
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render Prometheus alert rules
+  ansible.builtin.template:
+    src: alert-rules.yml.j2
+    dest: "{{ monitoring_stack_dir }}/prometheus/alert-rules.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render Grafana datasource provisioning
+  ansible.builtin.template:
+    src: grafana-datasource.yml.j2
+    dest: "{{ monitoring_stack_dir }}/grafana/provisioning/datasources/prometheus.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render Grafana dashboard provider
+  ansible.builtin.template:
+    src: grafana-dashboard-provider.yml.j2
+    dest: "{{ monitoring_stack_dir }}/grafana/provisioning/dashboards/homelab.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  when: grafana_dashboards_enabled
+
+- name: Render Grafana homelab dashboard
+  ansible.builtin.template:
+    src: grafana-homelab-overview.json.j2
+    dest: "{{ monitoring_stack_dir }}/grafana/dashboards/homelab-overview.json"
+    owner: root
+    group: root
+    mode: "0644"
+  when: grafana_dashboards_enabled
+
+- name: Render ping metrics collection script
+  ansible.builtin.template:
+    src: collect_ping_metrics.sh.j2
+    dest: /usr/local/lib/homelab-monitoring/collect_ping_metrics.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render ping metrics service
+  ansible.builtin.template:
+    src: homelab-ping.service.j2
+    dest: /etc/systemd/system/homelab-ping.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render ping metrics timer
+  ansible.builtin.template:
+    src: homelab-ping.timer.j2
+    dest: /etc/systemd/system/homelab-ping.timer
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render speedtest metrics collection script
+  ansible.builtin.template:
+    src: collect_speedtest_metrics.sh.j2
+    dest: /usr/local/lib/homelab-monitoring/collect_speedtest_metrics.sh
+    owner: root
+    group: root
+    mode: "0755"
+  when: monitoring_speedtest_enabled
+
+- name: Render speedtest metrics service
+  ansible.builtin.template:
+    src: homelab-speedtest.service.j2
+    dest: /etc/systemd/system/homelab-speedtest.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: monitoring_speedtest_enabled
+
+- name: Render speedtest metrics timer
+  ansible.builtin.template:
+    src: homelab-speedtest.timer.j2
+    dest: /etc/systemd/system/homelab-speedtest.timer
+    owner: root
+    group: root
+    mode: "0644"
+  when: monitoring_speedtest_enabled
+
+- name: Validate docker compose is installed
+  ansible.builtin.command: "{{ monitoring_compose_command }} version"
+  register: docker_compose_version
+  changed_when: false
+
+- name: Pull and start monitoring stack
+  ansible.builtin.command: "{{ monitoring_compose_command }} up -d --pull always --remove-orphans"
+  args:
+    chdir: "{{ monitoring_stack_dir }}"
+  register: compose_up
+  changed_when: >-
+    ('Creating' in compose_up.stdout) or
+    ('Recreating' in compose_up.stdout) or
+    ('Starting' in compose_up.stdout) or
+    ('Pulling' in compose_up.stdout) or
+    ('Creating' in compose_up.stderr) or
+    ('Recreating' in compose_up.stderr) or
+    ('Starting' in compose_up.stderr) or
+    ('Pulling' in compose_up.stderr)
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Run ping metrics collection once
+  ansible.builtin.command: /usr/local/lib/homelab-monitoring/collect_ping_metrics.sh "{{ monitoring_custom_metrics_dir }}"
+  changed_when: false
+
+- name: Enable and start ping metrics timer
+  ansible.builtin.systemd:
+    name: homelab-ping.timer
+    enabled: true
+    state: started
+
+- name: Enable and start speedtest metrics timer
+  ansible.builtin.systemd:
+    name: homelab-speedtest.timer
+    enabled: true
+    state: started
+  when: monitoring_speedtest_enabled

@@ -1,0 +1,15 @@
+[defaults]
+# Primary inventory for this repo
+inventory = inventories/homelab/hosts.ini
+
+# Roles are stored in-repo
+roles_path = roles
+
+# Keep output clean for automation
+host_key_checking = False
+retry_files_enabled = False
+interpreter_python = auto_silent
+nocows = 1
+
+[privilege_escalation]
+become_ask_pass = False

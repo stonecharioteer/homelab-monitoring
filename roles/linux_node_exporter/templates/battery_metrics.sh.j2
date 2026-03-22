@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TEXTFILE_DIR="${1:-{{ node_exporter_textfile_collector_directory }}}"
+OUTPUT_FILE="${TEXTFILE_DIR}/battery.prom"
+TMP_FILE="$(mktemp "${OUTPUT_FILE}.XXXXXX")"
+
+cleanup() {
+  rm -f "$TMP_FILE"
+}
+trap cleanup EXIT
+
+write_metric_headers() {
+  cat <<'METRICS' > "$TMP_FILE"
+# HELP homelab_battery_present Battery presence (1 if battery exists, 0 otherwise).
+# TYPE homelab_battery_present gauge
+# HELP homelab_battery_capacity_percent Current battery capacity percentage.
+# TYPE homelab_battery_capacity_percent gauge
+# HELP homelab_battery_health_percent Battery health relative to design capacity.
+# TYPE homelab_battery_health_percent gauge
+# HELP homelab_battery_cycle_count Battery charge cycle count.
+# TYPE homelab_battery_cycle_count gauge
+# HELP homelab_battery_is_charging Battery charging state (1 charging, 0 not charging).
+# TYPE homelab_battery_is_charging gauge
+METRICS
+}
+
+sanitize_number() {
+  tr -dc '0-9.'
+}
+
+write_metric_headers
+found_battery=0
+
+for supply in /sys/class/power_supply/*; do
+  [ -d "$supply" ] || continue
+  [ -r "$supply/type" ] || continue
+
+  supply_type="$(cat "$supply/type" 2>/dev/null || true)"
+  if [ "$supply_type" != "Battery" ]; then
+    continue
+  fi
+
+  found_battery=1
+  battery="$(basename "$supply")"
+  echo "homelab_battery_present{battery=\"${battery}\"} 1" >> "$TMP_FILE"
+
+  if [ -r "$supply/capacity" ]; then
+    capacity="$(sanitize_number < "$supply/capacity")"
+    if [ -n "$capacity" ]; then
+      echo "homelab_battery_capacity_percent{battery=\"${battery}\"} ${capacity}" >> "$TMP_FILE"
+    fi
+  fi
+
+  full_path=""
+  design_path=""
+  if [ -r "$supply/energy_full" ] && [ -r "$supply/energy_full_design" ]; then
+    full_path="$supply/energy_full"
+    design_path="$supply/energy_full_design"
+  elif [ -r "$supply/charge_full" ] && [ -r "$supply/charge_full_design" ]; then
+    full_path="$supply/charge_full"
+    design_path="$supply/charge_full_design"
+  fi
+
+  if [ -n "$full_path" ] && [ -n "$design_path" ]; then
+    energy_full="$(tr -dc '0-9' < "$full_path")"
+    energy_design="$(tr -dc '0-9' < "$design_path")"
+    if [ -n "$energy_full" ] && [ -n "$energy_design" ] && [ "$energy_design" -gt 0 ]; then
+      health="$(awk "BEGIN { printf \"%.2f\", (${energy_full}/${energy_design}) * 100 }")"
+      echo "homelab_battery_health_percent{battery=\"${battery}\"} ${health}" >> "$TMP_FILE"
+    fi
+  fi
+
+  if [ -r "$supply/cycle_count" ]; then
+    cycles="$(tr -dc '0-9' < "$supply/cycle_count")"
+    if [ -n "$cycles" ]; then
+      echo "homelab_battery_cycle_count{battery=\"${battery}\"} ${cycles}" >> "$TMP_FILE"
+    fi
+  fi
+
+  if [ -r "$supply/status" ]; then
+    status="$(tr -dc '[:alpha:]' < "$supply/status" | tr '[:upper:]' '[:lower:]')"
+    if [ "$status" = "charging" ]; then
+      charging=1
+    else
+      charging=0
+    fi
+    echo "homelab_battery_is_charging{battery=\"${battery}\"} ${charging}" >> "$TMP_FILE"
+  fi
+done
+
+if [ "$found_battery" -eq 0 ]; then
+  echo "homelab_battery_present 0" >> "$TMP_FILE"
+fi
+
+mv "$TMP_FILE" "$OUTPUT_FILE"

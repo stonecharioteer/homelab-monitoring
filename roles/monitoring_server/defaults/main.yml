@@ -1,0 +1,39 @@
+monitoring_stack_dir: /opt/monitoring
+monitoring_timezone: UTC
+monitoring_compose_command: "docker compose"
+monitoring_custom_metrics_dir: "{{ monitoring_stack_dir }}/node-exporter-textfile"
+monitoring_node_exporter_image: quay.io/prometheus/node-exporter:v1.8.2
+
+prometheus_bind_address: 0.0.0.0
+grafana_bind_address: 0.0.0.0
+
+prometheus_image: prom/prometheus:v2.53.4
+grafana_image: grafana/grafana-oss:11.2.0
+
+grafana_admin_user: admin
+grafana_admin_password: changeme
+grafana_dashboards_enabled: true
+grafana_dashboard_provider_name: homelab
+grafana_dashboard_title: Homelab Overview
+
+prometheus_scrape_interval: 15s
+prometheus_evaluation_interval: 15s
+prometheus_retention: 30d
+
+prometheus_scrape_groups:
+  - linux_nodes
+  - proxmox_hosts
+  - mac_nodes
+
+prometheus_extra_targets: []
+node_exporter_port_default: 9100
+mac_battery_exporter_enabled: true
+mac_battery_exporter_port_default: 9255
+
+monitoring_ping_targets: []
+monitoring_ping_interval: 60s
+monitoring_ping_timeout_seconds: 1
+
+monitoring_speedtest_enabled: true
+monitoring_speedtest_interval: 1h
+monitoring_speedtest_timeout_seconds: 180

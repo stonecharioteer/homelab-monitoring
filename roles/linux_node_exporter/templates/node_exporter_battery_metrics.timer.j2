@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh battery metrics for node_exporter
+
+[Timer]
+OnBootSec=1m
+OnUnitActiveSec={{ node_exporter_battery_metrics_interval }}
+AccuracySec=30s
+Persistent=true
+Unit=node_exporter_battery_metrics.service
+
+[Install]
+WantedBy=timers.target

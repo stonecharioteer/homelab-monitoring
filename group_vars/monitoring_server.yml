@@ -1,0 +1,18 @@
+monitoring_stack_dir: /opt/monitoring
+prometheus_bind_address: 0.0.0.0
+grafana_bind_address: 0.0.0.0
+
+prometheus_image: prom/prometheus:v2.53.4
+grafana_image: grafana/grafana-oss:11.2.0
+
+grafana_admin_user: admin
+grafana_admin_password: change-me-now
+
+# IPs or hostnames to ping from the monitoring VM.
+# Example:
+# monitoring_ping_targets:
+#   - name: living_room_tuya
+#     address: 192.168.1.210
+#   - name: office_tuya
+#     address: 192.168.1.211
+monitoring_ping_targets: []

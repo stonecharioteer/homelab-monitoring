@@ -1,0 +1,9 @@
+---
+- name: Deploy central Prometheus + Grafana stack
+  import_playbook: monitoring-server.yml
+
+- name: Install node_exporter on Linux + Proxmox hosts
+  import_playbook: node-exporter-linux.yml
+
+- name: Install node_exporter on macOS hosts
+  import_playbook: node-exporter-macos.yml

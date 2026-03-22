@@ -1,0 +1,8 @@
+---
+- name: Deploy monitoring stack on the central VM
+  hosts: monitoring_server
+  become: true
+  gather_facts: true
+
+  roles:
+    - monitoring_server

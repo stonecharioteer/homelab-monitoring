@@ -1,0 +1,5 @@
+# Local inventory with real host details
+inventories/homelab/hosts.ini
+
+# macOS
+.DS_Store
