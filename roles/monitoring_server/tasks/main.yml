@@ -12,12 +12,50 @@
       - curl
       - gnupg
       - iputils-ping
-      - nginx
       - prometheus
       - software-properties-common
       - speedtest-cli
     state: present
     update_cache: true
+
+# --- Tailscale ---------------------------------------------------------------
+
+- name: Download Tailscale install script
+  ansible.builtin.get_url:
+    url: https://tailscale.com/install.sh
+    dest: /tmp/tailscale-install.sh
+    mode: "0755"
+  when: grafana_tailscale_serve_enabled
+
+- name: Install Tailscale
+  ansible.builtin.command:
+    cmd: /bin/bash /tmp/tailscale-install.sh
+    creates: /usr/bin/tailscale
+  when: grafana_tailscale_serve_enabled
+
+- name: Enable and start Tailscale service
+  ansible.builtin.systemd:
+    name: tailscaled
+    enabled: true
+    state: started
+  when: grafana_tailscale_serve_enabled
+
+- name: Check if Tailscale is authenticated
+  ansible.builtin.command: tailscale status
+  register: tailscale_auth_check
+  changed_when: false
+  failed_when: false
+  when: grafana_tailscale_serve_enabled
+
+- name: Prompt to authenticate Tailscale if needed
+  ansible.builtin.fail:
+    msg: >-
+      Tailscale is not authenticated on this host. Please SSH into
+      {{ inventory_hostname }} and run: tailscale up
+      Then re-run this playbook.
+  when:
+    - grafana_tailscale_serve_enabled
+    - tailscale_auth_check.rc != 0
 
 - name: Install browser dependencies for Grafana image renderer
   ansible.builtin.apt:
@@ -231,105 +269,24 @@
       owner: grafana
       group: grafana
 
-# --- TLS / self-signed CA ---------------------------------------------------
-
-- name: Ensure SSL directory exists
-  ansible.builtin.file:
-    path: "{{ grafana_ssl_dir }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0700"
-  when: grafana_ssl_enabled
-
-- name: Generate private CA key
-  community.crypto.openssl_privatekey:
-    path: "{{ grafana_ssl_ca_key }}"
-    size: 4096
-    mode: "0600"
-  when: grafana_ssl_enabled
-
-- name: Generate private CA certificate
-  community.crypto.x509_certificate:
-    path: "{{ grafana_ssl_ca_cert }}"
-    privatekey_path: "{{ grafana_ssl_ca_key }}"
-    provider: selfsigned
-    selfsigned_not_after: "+{{ grafana_ssl_ca_validity_days }}d"
-    force: false
-    mode: "0644"
-  when: grafana_ssl_enabled
-
-- name: Generate server private key
-  community.crypto.openssl_privatekey:
-    path: "{{ grafana_ssl_server_key }}"
-    size: 2048
-    mode: "0600"
-  when: grafana_ssl_enabled
-
-- name: Generate server CSR
-  community.crypto.openssl_csr_pipe:
-    privatekey_path: "{{ grafana_ssl_server_key }}"
-    common_name: "{{ grafana_public_domain }}"
-    subject_alt_name:
-      - "DNS:{{ grafana_public_domain }}"
-  register: grafana_ssl_server_csr
-  when: grafana_ssl_enabled
-  changed_when: false
-
-- name: Check existing server certificate
-  ansible.builtin.stat:
-    path: "{{ grafana_ssl_server_cert }}"
-  register: grafana_ssl_server_cert_stat
-  when: grafana_ssl_enabled
-
-- name: Read existing server certificate info
-  community.crypto.x509_certificate_info:
-    path: "{{ grafana_ssl_server_cert }}"
-  register: grafana_ssl_server_cert_info
-  when:
-    - grafana_ssl_enabled
-    - grafana_ssl_server_cert_stat.stat.exists | default(false)
-
-- name: Determine if server certificate needs renewal
-  ansible.builtin.set_fact:
-    grafana_ssl_server_cert_needs_renewal: >-
-      {{
-        (not (grafana_ssl_server_cert_stat.stat.exists | default(false))) or
-        ((grafana_ssl_server_cert_info.not_after | default(ansible_date_time.iso8601) | to_datetime('%Y-%m-%dT%H:%M:%SZ')) - (ansible_date_time.iso8601 | to_datetime('%Y-%m-%dT%H:%M:%SZ'))).days < (grafana_ssl_renew_days_before_expiry | int)
-      }}
-  when: grafana_ssl_enabled
-
-- name: Sign server certificate with private CA
-  community.crypto.x509_certificate:
-    path: "{{ grafana_ssl_server_cert }}"
-    csr_content: "{{ grafana_ssl_server_csr.csr }}"
-    ownca_path: "{{ grafana_ssl_ca_cert }}"
-    ownca_privatekey_path: "{{ grafana_ssl_ca_key }}"
-    provider: ownca
-    ownca_not_after: "+{{ grafana_ssl_server_validity_days }}d"
-    mode: "0644"
-  when:
-    - grafana_ssl_enabled
-    - grafana_ssl_server_cert_needs_renewal | bool
-  notify: Restart nginx
-
-- name: Display CA certificate path for client trust
-  ansible.builtin.debug:
-    msg: >-
-      Self-signed CA certificate is at {{ grafana_ssl_ca_cert }} on the monitoring server.
-      Copy it to your client devices and add it to their trust stores for warning-free HTTPS.
-      Example for macOS: scp root@{{ grafana_public_domain }}:{{ grafana_ssl_ca_cert }} /tmp/homelab-ca.crt &&
-      sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/homelab-ca.crt
-  when: grafana_ssl_enabled
-
 # --- Grafana configuration --------------------------------------------------
 
-- name: Override Grafana scheme to HTTPS when SSL is enabled
+- name: Detect Tailscale FQDN for Grafana public domain
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status_json
+  changed_when: false
+  when:
+    - grafana_tailscale_serve_enabled
+    - grafana_public_domain == "_"
+
+- name: Set Grafana public domain from Tailscale FQDN
   ansible.builtin.set_fact:
+    grafana_public_domain: "{{ (tailscale_status_json.stdout | from_json).Self.DNSName | regex_replace('\\.$', '') }}"
     grafana_scheme: https
   when:
-    - grafana_ssl_enabled
-    - grafana_public_domain != "_"
+    - grafana_tailscale_serve_enabled
+    - grafana_public_domain == "_"
+    - tailscale_status_json.stdout is defined
 
 - name: Configure Grafana bind address
   ansible.builtin.ini_file:
@@ -538,32 +495,6 @@
   when: grafana_dashboards_enabled
   notify: Restart grafana
 
-- name: Render nginx site for Grafana reverse proxy
-  ansible.builtin.template:
-    src: grafana-nginx.conf.j2
-    dest: /etc/nginx/sites-available/grafana
-    owner: root
-    group: root
-    mode: "0644"
-  when: grafana_nginx_proxy_enabled
-  notify: Restart nginx
-
-- name: Enable nginx site for Grafana reverse proxy
-  ansible.builtin.file:
-    src: /etc/nginx/sites-available/grafana
-    dest: /etc/nginx/sites-enabled/grafana
-    state: link
-    force: true
-  when: grafana_nginx_proxy_enabled
-  notify: Restart nginx
-
-- name: Disable default nginx site
-  ansible.builtin.file:
-    path: /etc/nginx/sites-enabled/default
-    state: absent
-  when: grafana_nginx_proxy_enabled
-  notify: Restart nginx
-
 - name: Render ping metrics collection script
   ansible.builtin.template:
     src: collect_ping_metrics.sh.j2
@@ -668,12 +599,12 @@
     - grafana_image_renderer_enable_service | bool
     - (grafana_image_renderer_install is defined and grafana_image_renderer_install is changed) or (grafana_image_renderer_update is defined and grafana_image_renderer_update is changed)
 
-- name: Ensure nginx service is enabled and started
-  ansible.builtin.systemd:
-    name: nginx
-    enabled: true
-    state: started
-  when: grafana_nginx_proxy_enabled
+- name: Configure Tailscale serve for Grafana
+  ansible.builtin.command:
+    cmd: tailscale serve --bg --https=443 http://{{ grafana_bind_address }}:{{ grafana_internal_port }}
+  register: tailscale_serve_result
+  changed_when: "'already serving' not in (tailscale_serve_result.stderr | default(''))"
+  when: grafana_tailscale_serve_enabled
 
 - name: Flush service handlers
   ansible.builtin.meta: flush_handlers

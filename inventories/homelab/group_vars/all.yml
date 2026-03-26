@@ -3,7 +3,8 @@ monitoring_timezone: Asia/Kolkata
 # Prometheus scrape tuning
 prometheus_scrape_interval: 15s
 prometheus_evaluation_interval: 15s
-prometheus_retention: 30d
+prometheus_retention: 90d
+prometheus_power_retention: 550d
 
 # Inventory groups Prometheus should scrape for node_exporter.
 prometheus_scrape_groups:

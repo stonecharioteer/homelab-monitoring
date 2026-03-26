@@ -1,0 +1,24 @@
+[Unit]
+Description=Prometheus (power metrics)
+Documentation=https://prometheus.io/docs/introduction/overview/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=prometheus
+Group=prometheus
+ExecStart=/usr/bin/prometheus \
+  --config.file={{ prometheus_power_config_path }} \
+  --storage.tsdb.path={{ prometheus_power_storage_path }} \
+  --web.console.templates=/usr/share/prometheus/consoles \
+  --web.console.libraries=/usr/share/prometheus/console_libraries \
+  --web.listen-address={{ prometheus_power_bind_address }}:{{ prometheus_power_web_port }} \
+  --storage.tsdb.retention.time={{ prometheus_power_retention }}
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

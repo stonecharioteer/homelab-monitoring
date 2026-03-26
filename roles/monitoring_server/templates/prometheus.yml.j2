@@ -9,12 +9,14 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets:
-          - "localhost:9090"
+          - "localhost:{{ prometheus_web_port }}"
 
+{% set monitoring_target_host = node_exporter_host | default('127.0.0.1') %}
+{% set monitoring_target_port = node_exporter_port | default(node_exporter_port_default) %}
   - job_name: monitoring_server
     static_configs:
       - targets:
-          - "node-exporter:9100"
+          - "{{ monitoring_target_host }}:{{ monitoring_target_port }}"
         labels:
           instance: "{{ ansible_host | default(inventory_hostname) }}"
 {% set ns = namespace(targets=[]) %}

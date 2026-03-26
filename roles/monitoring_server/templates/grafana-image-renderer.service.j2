@@ -1,0 +1,16 @@
+[Unit]
+Description=Grafana Image Renderer service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=grafana
+Group=grafana
+WorkingDirectory=/var/lib/grafana
+ExecStart={{ grafana_image_renderer_exec_path }} server --server.http-address={{ grafana_image_renderer_service_host }} --server.http-port={{ grafana_image_renderer_service_port }} --server.auth-token={{ grafana_image_renderer_token | quote }} --browser.path={{ grafana_image_renderer_browser_path_effective | quote }}
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

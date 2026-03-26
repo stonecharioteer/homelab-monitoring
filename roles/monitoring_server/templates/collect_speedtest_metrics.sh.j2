@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
 METRICS_DIR="${1:-{{ monitoring_custom_metrics_dir }}}"
 OUTPUT_FILE="${METRICS_DIR}/speedtest.prom"
@@ -10,15 +11,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+is_float() {
+  local value="$1"
+  printf '%s' "$value" | grep -Eq '^[0-9]+([.][0-9]+)?$'
+}
+
 cat <<'METRICS' > "$TMP_FILE"
 # HELP homelab_speedtest_success Whether the last speedtest run succeeded (1 success, 0 failure).
 # TYPE homelab_speedtest_success gauge
-# HELP homelab_speedtest_download_mbps Internet download speed in Mbps.
-# TYPE homelab_speedtest_download_mbps gauge
-# HELP homelab_speedtest_upload_mbps Internet upload speed in Mbps.
-# TYPE homelab_speedtest_upload_mbps gauge
-# HELP homelab_speedtest_ping_ms Internet latency reported by speedtest in milliseconds.
-# TYPE homelab_speedtest_ping_ms gauge
+# HELP homelab_speedtest_download_bytes_per_second Internet download speed in bytes per second.
+# TYPE homelab_speedtest_download_bytes_per_second gauge
+# HELP homelab_speedtest_upload_bytes_per_second Internet upload speed in bytes per second.
+# TYPE homelab_speedtest_upload_bytes_per_second gauge
+# HELP homelab_speedtest_ping_seconds Internet latency reported by speedtest in seconds.
+# TYPE homelab_speedtest_ping_seconds gauge
 # HELP homelab_speedtest_last_run_timestamp_seconds Unix timestamp of the last speedtest run.
 # TYPE homelab_speedtest_last_run_timestamp_seconds gauge
 METRICS
@@ -29,11 +35,14 @@ if speedtest_output="$(timeout {{ monitoring_speedtest_timeout_seconds }}s speed
   upload="$(printf '%s\n' "$speedtest_output" | awk -F': ' '/^Upload/ {print $2}' | awk '{print $1}' | head -n 1)"
   ping_ms="$(printf '%s\n' "$speedtest_output" | awk -F': ' '/^Ping/ {print $2}' | awk '{print $1}' | head -n 1)"
 
-  if [ -n "$download" ] && [ -n "$upload" ] && [ -n "$ping_ms" ]; then
+  if is_float "$download" && is_float "$upload" && is_float "$ping_ms"; then
+    download_bytes_per_second="$(awk "BEGIN { printf \"%.6f\", ${download} * 125000 }")"
+    upload_bytes_per_second="$(awk "BEGIN { printf \"%.6f\", ${upload} * 125000 }")"
+    ping_seconds="$(awk "BEGIN { printf \"%.6f\", ${ping_ms} / 1000 }")"
     echo "homelab_speedtest_success 1" >> "$TMP_FILE"
-    echo "homelab_speedtest_download_mbps ${download}" >> "$TMP_FILE"
-    echo "homelab_speedtest_upload_mbps ${upload}" >> "$TMP_FILE"
-    echo "homelab_speedtest_ping_ms ${ping_ms}" >> "$TMP_FILE"
+    echo "homelab_speedtest_download_bytes_per_second ${download_bytes_per_second}" >> "$TMP_FILE"
+    echo "homelab_speedtest_upload_bytes_per_second ${upload_bytes_per_second}" >> "$TMP_FILE"
+    echo "homelab_speedtest_ping_seconds ${ping_seconds}" >> "$TMP_FILE"
   else
     echo "homelab_speedtest_success 0" >> "$TMP_FILE"
   fi
@@ -42,4 +51,5 @@ else
 fi
 
 echo "homelab_speedtest_last_run_timestamp_seconds ${run_ts}" >> "$TMP_FILE"
+chmod 0644 "$TMP_FILE"
 mv "$TMP_FILE" "$OUTPUT_FILE"

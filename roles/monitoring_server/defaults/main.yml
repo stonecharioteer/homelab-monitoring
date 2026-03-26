@@ -35,32 +35,21 @@ grafana_image_renderer_browser_dependencies:
   - libxkbcommon0
   - libxrandr2
   - fonts-liberation
-grafana_scheme: http
+grafana_scheme: https
 grafana_root_url: ""
-
-# TLS / self-signed CA
-grafana_ssl_enabled: true
-grafana_ssl_dir: /etc/ssl/homelab
-grafana_ssl_ca_key: "{{ grafana_ssl_dir }}/ca.key"
-grafana_ssl_ca_cert: "{{ grafana_ssl_dir }}/ca.crt"
-grafana_ssl_server_key: "{{ grafana_ssl_dir }}/server.key"
-grafana_ssl_server_cert: "{{ grafana_ssl_dir }}/server.crt"
-grafana_ssl_ca_common_name: Homelab CA
-grafana_ssl_ca_validity_days: 1825
-grafana_ssl_server_validity_days: 730
-grafana_ssl_renew_days_before_expiry: 30
 grafana_image_renderer_callback_url: ""
 grafana_image_renderer_token: "-"
 grafana_dashboards_enabled: true
 grafana_dashboard_provider_name: homelab
 grafana_dashboard_title: Homelab Overview
 
-# Grafana runs internally on 3000, nginx exposes it on 80 by default.
+# Grafana listens on localhost; Tailscale serve exposes it over HTTPS.
 grafana_bind_address: 127.0.0.1
 grafana_internal_port: 3000
-grafana_host_port: 80
 grafana_public_domain: _
-grafana_nginx_proxy_enabled: true
+
+# Tailscale serve proxies HTTPS traffic to Grafana on this port.
+grafana_tailscale_serve_enabled: true
 
 prometheus_bind_address: 0.0.0.0
 prometheus_web_port: 9090

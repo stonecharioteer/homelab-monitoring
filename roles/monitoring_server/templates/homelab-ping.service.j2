@@ -3,4 +3,4 @@ Description=Collect ping metrics for homelab monitoring
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/homelab-monitoring/collect_ping_metrics.sh {{ monitoring_custom_metrics_dir }}
+ExecStart={{ monitoring_scripts_dir }}/collect_ping_metrics.sh {{ monitoring_custom_metrics_dir }}

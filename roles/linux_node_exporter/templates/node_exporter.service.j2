@@ -7,7 +7,7 @@ After=network-online.target
 User={{ node_exporter_user }}
 Group={{ node_exporter_group }}
 Type=simple
-ExecStart={{ node_exporter_install_dir }}/node_exporter --web.listen-address={{ node_exporter_web_listen_address }}{% if node_exporter_enable_textfile_collector %} --collector.textfile.directory={{ node_exporter_textfile_collector_directory }}{% endif %}{% for arg in node_exporter_extra_args %} {{ arg }}{% endfor %}
+ExecStart={{ node_exporter_install_dir }}/node_exporter --web.listen-address={{ node_exporter_web_listen_address }}{% if node_exporter_enable_textfile_collector %} --collector.textfile.directory={{ node_exporter_textfile_collector_directory }}{% endif %}{{ (' ' ~ (node_exporter_extra_args | join(' '))) if (node_exporter_extra_args | length > 0) else '' }}
 Restart=on-failure
 RestartSec=5s
 

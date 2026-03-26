@@ -63,3 +63,12 @@ groups:
         annotations:
           summary: "Power cut likely ongoing"
           description: "Target {% raw %}{{ $labels.target }}{% endraw %} has been unreachable for more than 1 hour."
+
+      - alert: PowerCutQuorumReached
+        expr: homelab_ping_power_cut_active{quorum="{{ monitoring_ping_power_cut_quorum }}"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Multiple locations offline"
+          description: "{{ monitoring_ping_power_cut_quorum }} or more configured locations are unreachable together."

@@ -1,0 +1,41 @@
+---
+- name: Install and authenticate Tailscale
+  hosts: "{{ target_hosts | default('monitoring_server') }}"
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Download Tailscale install script
+      ansible.builtin.get_url:
+        url: https://tailscale.com/install.sh
+        dest: /tmp/tailscale-install.sh
+        mode: "0755"
+
+    - name: Install Tailscale
+      ansible.builtin.command:
+        cmd: /bin/bash /tmp/tailscale-install.sh
+        creates: /usr/bin/tailscale
+
+    - name: Enable and start Tailscale service
+      ansible.builtin.systemd:
+        name: tailscaled
+        enabled: true
+        state: started
+
+    - name: Check if Tailscale is authenticated
+      ansible.builtin.command: tailscale status
+      register: tailscale_auth_check
+      changed_when: false
+      failed_when: false
+
+    - name: Show authentication instructions
+      ansible.builtin.debug:
+        msg: >-
+          Tailscale is installed but not authenticated.
+          SSH into {{ inventory_hostname }} and run: tailscale up
+      when: tailscale_auth_check.rc != 0
+
+    - name: Confirm Tailscale is connected
+      ansible.builtin.debug:
+        msg: "Tailscale is authenticated and running on {{ inventory_hostname }}."
+      when: tailscale_auth_check.rc == 0
