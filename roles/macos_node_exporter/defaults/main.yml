@@ -1,0 +1,10 @@
+macos_node_exporter_formula: node_exporter
+macos_battery_exporter_enabled: true
+mac_battery_exporter_port: 9255
+macos_battery_exporter_listen_address: "0.0.0.0:{{ mac_battery_exporter_port }}"
+macos_battery_exporter_label: com.homelab.macos_battery_exporter
+macos_battery_exporter_base_dir: "{{ ansible_env.HOME }}/.homelab-monitoring"
+macos_battery_exporter_script_path: "{{ macos_battery_exporter_base_dir }}/macos_battery_exporter.py"
+macos_battery_exporter_log_dir: "{{ macos_battery_exporter_base_dir }}/logs"
+macos_battery_exporter_launch_agent_path: "{{ ansible_env.HOME }}/Library/LaunchAgents/{{ macos_battery_exporter_label }}.plist"
+macos_battery_exporter_python_bin: /usr/bin/python3

@@ -1,0 +1,53 @@
+prometheus_bind_address: 0.0.0.0
+prometheus_web_port: 9090
+prometheus_retention: 90d
+
+# Dedicated long-retention Prometheus for power/ping/speedtest metrics.
+prometheus_power_enabled: true
+prometheus_power_bind_address: 127.0.0.1
+prometheus_power_web_port: 9091
+prometheus_power_retention: 550d
+
+# Grafana listens on localhost:3000; Tailscale serve exposes it over HTTPS.
+grafana_bind_address: 127.0.0.1
+grafana_internal_port: 3000
+grafana_tailscale_serve_enabled: true
+
+# Monitoring server writes ping/speedtest metrics here for node_exporter textfile collector.
+monitoring_custom_metrics_dir: /var/lib/node_exporter/textfile_collector
+
+grafana_admin_user: admin
+grafana_admin_password: change-me-now
+
+# IPs or hostnames to ping from the monitoring VM.
+# Example:
+# monitoring_ping_targets:
+#   - name: living_room_tuya
+#     address: 192.168.1.210
+#   - name: office_tuya
+#     address: 192.168.1.211
+# Recommended for power-outage tracking on flaky grids:
+# 30s interval with a slightly higher timeout to reduce false down blips.
+monitoring_ping_interval: 30s
+monitoring_ping_timeout_seconds: 2
+# Consider it a "power-cut event" when at least this many distinct locations are down together.
+monitoring_ping_power_cut_quorum: 2
+monitoring_ping_targets:
+  - name: wipro-ac-1
+    address: 192.168.100.229
+    location: master-bedroom
+  - name: wipro-ac-2
+    address: 192.168.100.101
+    location: ground-floor-bedroom
+  - name: wipro-fridge-2
+    address: 192.168.100.188
+    location: top-floor
+  - name: wipro-clock-2
+    address: 192.168.100.208
+    location: master-bedroom
+  - name: wipro-fridge-1
+    address: 192.168.100.113
+    location: kitchen
+  - name: wipro-microwave
+    address: 192.168.100.131
+    location: kitchen

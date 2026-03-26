@@ -1,0 +1,12 @@
+[Unit]
+Description=Schedule internet speed metric collection
+
+[Timer]
+OnBootSec=3m
+OnUnitActiveSec={{ monitoring_speedtest_interval }}
+AccuracySec=1m
+Persistent=true
+Unit=homelab-speedtest.service
+
+[Install]
+WantedBy=timers.target

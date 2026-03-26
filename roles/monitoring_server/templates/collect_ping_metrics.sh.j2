@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+METRICS_DIR="${1:-{{ monitoring_custom_metrics_dir }}}"
+OUTPUT_FILE="${METRICS_DIR}/ping.prom"
+TMP_FILE="$(mktemp "${OUTPUT_FILE}.XXXXXX")"
+STATE_DIR="${METRICS_DIR}/.state/ping"
+NOW_TS="$(date +%s)"
+
+cleanup() {
+  rm -f "$TMP_FILE"
+}
+trap cleanup EXIT
+mkdir -p "$STATE_DIR"
+
+sanitize_filename() {
+  printf '%s' "$1" | tr -cs 'A-Za-z0-9._-' '_'
+}
+
+cat <<'METRICS' > "$TMP_FILE"
+# HELP homelab_ping_up Whether a ping target is reachable (1 reachable, 0 unreachable).
+# TYPE homelab_ping_up gauge
+# HELP homelab_ping_rtt_seconds Ping latency in seconds.
+# TYPE homelab_ping_rtt_seconds gauge
+# HELP homelab_ping_down_for_seconds Consecutive downtime duration in seconds for a ping target.
+# TYPE homelab_ping_down_for_seconds gauge
+# HELP homelab_ping_targets_configured Number of configured ping targets.
+# TYPE homelab_ping_targets_configured gauge
+# HELP homelab_ping_power_cut_offline_targets Number of currently unreachable ping targets.
+# TYPE homelab_ping_power_cut_offline_targets gauge
+# HELP homelab_ping_power_cut_offline_locations Number of currently unreachable locations across ping targets.
+# TYPE homelab_ping_power_cut_offline_locations gauge
+# HELP homelab_ping_power_cut_active Whether an outage event is active for the configured quorum threshold.
+# TYPE homelab_ping_power_cut_active gauge
+# HELP homelab_ping_power_cut_current_duration_seconds Current duration in seconds for the active quorum outage event.
+# TYPE homelab_ping_power_cut_current_duration_seconds gauge
+# HELP homelab_ping_power_cut_last_duration_seconds Duration in seconds of the most recently completed quorum outage event.
+# TYPE homelab_ping_power_cut_last_duration_seconds gauge
+# HELP homelab_ping_power_cut_longest_duration_seconds Longest observed duration in seconds of any completed quorum outage event.
+# TYPE homelab_ping_power_cut_longest_duration_seconds gauge
+METRICS
+
+target_count={{ monitoring_ping_targets | length }}
+echo "homelab_ping_targets_configured ${target_count}" >> "$TMP_FILE"
+offline_count=0
+declare -A offline_locations_map
+
+read_int_file() {
+  local path="$1"
+  local value
+  if [ -s "$path" ]; then
+    value="$(cat "$path" 2>/dev/null || true)"
+    if printf '%s' "$value" | grep -Eq '^[0-9]+$'; then
+      printf '%s' "$value"
+      return
+    fi
+  fi
+  printf '0'
+}
+
+is_float() {
+  local value="$1"
+  printf '%s' "$value" | grep -Eq '^[0-9]+([.][0-9]+)?$'
+}
+
+{% for target in monitoring_ping_targets %}
+{% if target is mapping %}
+{% set target_name = target.name | default(target.address) %}
+{% set target_address = target.address | default(target.name) %}
+{% set target_location = target.location | default(target.name | default(target.address)) %}
+{% else %}
+{% set target_name = target %}
+{% set target_address = target %}
+{% set target_location = target %}
+{% endif %}
+{% set target_name_escaped = target_name | replace('\\', '\\\\') | replace('"', '\\"') %}
+{% set target_address_escaped = target_address | replace('\\', '\\\\') | replace('"', '\\"') %}
+{% set target_location_escaped = target_location | replace('\\', '\\\\') | replace('"', '\\"') %}
+state_key="$(sanitize_filename "{{ target_name }}__{{ target_address }}")"
+state_file="${STATE_DIR}/${state_key}.down_since"
+ping_output="$(ping -c 1 -W {{ monitoring_ping_timeout_seconds }} {{ target_address | quote }} 2>/dev/null)" && ping_ok=1 || ping_ok=0
+if [ "$ping_ok" -eq 1 ]; then
+  rtt="$(printf '%s\n' "$ping_output" | sed -n 's/.*time=\([0-9.]*\).*/\1/p' | head -n 1)"
+  echo "homelab_ping_up{target=\"{{ target_name_escaped }}\",address=\"{{ target_address_escaped }}\",location=\"{{ target_location_escaped }}\"} 1" >> "$TMP_FILE"
+  echo "homelab_ping_down_for_seconds{target=\"{{ target_name_escaped }}\",address=\"{{ target_address_escaped }}\",location=\"{{ target_location_escaped }}\"} 0" >> "$TMP_FILE"
+  rm -f "$state_file"
+  if [ -n "$rtt" ]; then
+    if is_float "$rtt"; then
+      rtt_seconds="$(awk "BEGIN { printf \"%.6f\", ${rtt} / 1000 }")"
+      echo "homelab_ping_rtt_seconds{target=\"{{ target_name_escaped }}\",address=\"{{ target_address_escaped }}\",location=\"{{ target_location_escaped }}\"} ${rtt_seconds}" >> "$TMP_FILE"
+    fi
+  fi
+else
+  offline_count=$((offline_count + 1))
+  offline_locations_map["{{ target_location_escaped }}"]=1
+  if [ -s "$state_file" ]; then
+    down_since="$(cat "$state_file" 2>/dev/null || true)"
+  else
+    down_since=""
+  fi
+  if [ -z "$down_since" ] || ! printf '%s' "$down_since" | grep -Eq '^[0-9]+$'; then
+    down_since="$NOW_TS"
+    echo "$down_since" > "$state_file"
+  fi
+  down_for_seconds=$((NOW_TS - down_since))
+  echo "homelab_ping_up{target=\"{{ target_name_escaped }}\",address=\"{{ target_address_escaped }}\",location=\"{{ target_location_escaped }}\"} 0" >> "$TMP_FILE"
+  echo "homelab_ping_down_for_seconds{target=\"{{ target_name_escaped }}\",address=\"{{ target_address_escaped }}\",location=\"{{ target_location_escaped }}\"} ${down_for_seconds}" >> "$TMP_FILE"
+fi
+{% endfor %}
+
+quorum={{ monitoring_ping_power_cut_quorum | int }}
+if [ "$quorum" -lt 1 ]; then
+  quorum=1
+fi
+
+offline_location_count=0
+for _location in "${!offline_locations_map[@]}"; do
+  offline_location_count=$((offline_location_count + 1))
+done
+
+power_state_prefix="${STATE_DIR}/power_cut_q${quorum}"
+power_active_file="${power_state_prefix}.active_since"
+power_last_file="${power_state_prefix}.last_duration"
+power_longest_file="${power_state_prefix}.longest_duration"
+
+if [ "$offline_location_count" -ge "$quorum" ]; then
+  power_active_since="$(read_int_file "$power_active_file")"
+  if [ "$power_active_since" -le 0 ]; then
+    power_active_since="$NOW_TS"
+    echo "$power_active_since" > "$power_active_file"
+  fi
+  power_current_duration=$((NOW_TS - power_active_since))
+  if [ "$power_current_duration" -lt 0 ]; then
+    power_current_duration=0
+  fi
+  power_active=1
+else
+  power_active_since="$(read_int_file "$power_active_file")"
+  power_current_duration=0
+  power_active=0
+  if [ "$power_active_since" -gt 0 ]; then
+    power_ended_duration=$((NOW_TS - power_active_since))
+    if [ "$power_ended_duration" -lt 0 ]; then
+      power_ended_duration=0
+    fi
+    echo "$power_ended_duration" > "$power_last_file"
+    power_longest_duration="$(read_int_file "$power_longest_file")"
+    if [ "$power_ended_duration" -gt "$power_longest_duration" ]; then
+      echo "$power_ended_duration" > "$power_longest_file"
+    fi
+    rm -f "$power_active_file"
+  fi
+fi
+
+power_last_duration="$(read_int_file "$power_last_file")"
+power_longest_duration="$(read_int_file "$power_longest_file")"
+
+echo "homelab_ping_power_cut_offline_targets{quorum=\"${quorum}\"} ${offline_count}" >> "$TMP_FILE"
+echo "homelab_ping_power_cut_offline_locations{quorum=\"${quorum}\"} ${offline_location_count}" >> "$TMP_FILE"
+echo "homelab_ping_power_cut_active{quorum=\"${quorum}\"} ${power_active}" >> "$TMP_FILE"
+echo "homelab_ping_power_cut_current_duration_seconds{quorum=\"${quorum}\"} ${power_current_duration}" >> "$TMP_FILE"
+echo "homelab_ping_power_cut_last_duration_seconds{quorum=\"${quorum}\"} ${power_last_duration}" >> "$TMP_FILE"
+echo "homelab_ping_power_cut_longest_duration_seconds{quorum=\"${quorum}\"} ${power_longest_duration}" >> "$TMP_FILE"
+
+chmod 0644 "$TMP_FILE"
+mv "$TMP_FILE" "$OUTPUT_FILE"

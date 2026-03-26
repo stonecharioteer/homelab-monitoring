@@ -1,0 +1,8 @@
+---
+- name: Install and run node_exporter on macOS hosts
+  hosts: mac_nodes
+  become: false
+  gather_facts: true
+
+  roles:
+    - macos_node_exporter

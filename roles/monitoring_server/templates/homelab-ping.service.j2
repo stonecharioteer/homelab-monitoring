@@ -1,0 +1,6 @@
+[Unit]
+Description=Collect ping metrics for homelab monitoring
+
+[Service]
+Type=oneshot
+ExecStart={{ monitoring_scripts_dir }}/collect_ping_metrics.sh {{ monitoring_custom_metrics_dir }}

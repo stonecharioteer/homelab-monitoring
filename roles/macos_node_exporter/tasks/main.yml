@@ -1,0 +1,62 @@
+---
+- name: Check Homebrew is installed
+  ansible.builtin.command: brew --version
+  register: brew_check
+  changed_when: false
+  failed_when: brew_check.rc != 0
+
+- name: Check if node_exporter formula is installed
+  ansible.builtin.command: brew list --formula {{ macos_node_exporter_formula }}
+  register: brew_formula_check
+  changed_when: false
+  failed_when: false
+
+- name: Install node_exporter formula
+  ansible.builtin.command: brew install {{ macos_node_exporter_formula }}
+  when: brew_formula_check.rc != 0
+  register: brew_install
+  changed_when: brew_install.rc == 0
+
+- name: Start node_exporter as a launchd service
+  ansible.builtin.command: brew services start {{ macos_node_exporter_formula }}
+  register: brew_service_start
+  changed_when: >-
+    'already started' not in ((brew_service_start.stdout + brew_service_start.stderr) | lower)
+
+- name: Ensure macOS battery exporter directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ macos_battery_exporter_base_dir }}"
+    - "{{ macos_battery_exporter_log_dir }}"
+    - "{{ ansible_env.HOME }}/Library/LaunchAgents"
+  when: macos_battery_exporter_enabled
+
+- name: Render macOS battery exporter script
+  ansible.builtin.template:
+    src: macos_battery_exporter.py.j2
+    dest: "{{ macos_battery_exporter_script_path }}"
+    mode: "0755"
+  when: macos_battery_exporter_enabled
+
+- name: Render macOS battery exporter launch agent
+  ansible.builtin.template:
+    src: macos_battery_exporter.plist.j2
+    dest: "{{ macos_battery_exporter_launch_agent_path }}"
+    mode: "0644"
+  when: macos_battery_exporter_enabled
+
+- name: Unload old macOS battery exporter launch agent if present
+  ansible.builtin.command: launchctl unload -w {{ macos_battery_exporter_launch_agent_path }}
+  register: launchctl_unload
+  changed_when: launchctl_unload.rc == 0
+  failed_when: false
+  when: macos_battery_exporter_enabled
+
+- name: Load macOS battery exporter launch agent
+  ansible.builtin.command: launchctl load -w {{ macos_battery_exporter_launch_agent_path }}
+  register: launchctl_load
+  changed_when: launchctl_load.rc == 0
+  when: macos_battery_exporter_enabled

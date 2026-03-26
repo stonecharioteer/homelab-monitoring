@@ -1,0 +1,74 @@
+groups:
+  - name: homelab-node-health
+    rules:
+      - alert: NodeDown
+        expr: up{job="nodes"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node is down"
+          description: "{% raw %}{{ $labels.instance }}{% endraw %} is unreachable for more than 2 minutes."
+
+      - alert: HighCpuUsage
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "{% raw %}{{ $labels.instance }}{% endraw %} CPU usage is above 85% for 10 minutes."
+
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "{% raw %}{{ $labels.instance }}{% endraw %} memory usage is above 90% for 10 minutes."
+
+      - alert: LowDiskSpace
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|fuse.lxcfs"}) * 100 < 15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space"
+          description: "{% raw %}{{ $labels.instance }}{% endraw %} has less than 15% free disk space on {% raw %}{{ $labels.mountpoint }}{% endraw %}."
+
+      - alert: PingTargetDown
+        expr: homelab_ping_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ping target unreachable"
+          description: "Target {% raw %}{{ $labels.target }}{% endraw %} ({% raw %}{{ $labels.address }}{% endraw %}) is unreachable for more than 2 minutes."
+
+      - alert: SpeedtestFailed
+        expr: homelab_speedtest_success == 0
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Internet speed test failing"
+          description: "Speed test has failed for 2 hours on the monitoring VM."
+
+      - alert: PowerCutLongDuration
+        expr: homelab_ping_down_for_seconds > 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Power cut likely ongoing"
+          description: "Target {% raw %}{{ $labels.target }}{% endraw %} has been unreachable for more than 1 hour."
+
+      - alert: PowerCutQuorumReached
+        expr: homelab_ping_power_cut_active{quorum="{{ monitoring_ping_power_cut_quorum }}"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Multiple locations offline"
+          description: "{{ monitoring_ping_power_cut_quorum }} or more configured locations are unreachable together."

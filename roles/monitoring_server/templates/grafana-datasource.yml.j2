@@ -1,0 +1,19 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: homelab-prometheus
+    access: proxy
+    url: "http://127.0.0.1:{{ prometheus_web_port }}"
+    isDefault: true
+    editable: false
+{% if prometheus_power_enabled %}
+  - name: Power Prometheus
+    type: prometheus
+    uid: homelab-power-prometheus
+    access: proxy
+    url: "http://127.0.0.1:{{ prometheus_power_web_port }}"
+    isDefault: false
+    editable: false
+{% endif %}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>{{ macos_battery_exporter_label }}</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>{{ macos_battery_exporter_python_bin }}</string>
+      <string>{{ macos_battery_exporter_script_path }}</string>
+      <string>--listen-address</string>
+      <string>{{ macos_battery_exporter_listen_address }}</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>{{ macos_battery_exporter_log_dir }}/macos_battery_exporter.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>{{ macos_battery_exporter_log_dir }}/macos_battery_exporter.err.log</string>
+  </dict>
+</plist>

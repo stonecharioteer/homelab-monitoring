@@ -1,0 +1,14 @@
+# Local inventory with real host details
+inventories/homelab/hosts.ini
+
+# Local execution output / diagnostics
+*.log
+*.retry
+
+# Ansible local artifacts
+.ansible/
+
+# macOS
+.DS_Store
+*.swp
+*.swo

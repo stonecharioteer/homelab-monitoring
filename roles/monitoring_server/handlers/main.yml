@@ -1,0 +1,21 @@
+---
+- name: Restart prometheus
+  ansible.builtin.systemd:
+    name: prometheus
+    state: restarted
+
+- name: Restart prometheus power
+  ansible.builtin.systemd:
+    name: prometheus-power
+    state: restarted
+
+- name: Restart grafana
+  ansible.builtin.systemd:
+    name: grafana-server
+    state: restarted
+
+- name: Restart grafana image renderer
+  ansible.builtin.systemd:
+    name: grafana-image-renderer
+    state: restarted
+

@@ -1,0 +1,41 @@
+{% if grafana_ssl_enabled | default(false) %}
+server {
+    listen 80;
+    server_name {{ grafana_public_domain }};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name {{ grafana_public_domain }};
+
+    ssl_certificate {{ grafana_ssl_server_cert }};
+    ssl_certificate_key {{ grafana_ssl_server_key }};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+
+    location / {
+        proxy_pass http://{{ grafana_bind_address }}:{{ grafana_internal_port }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+}
+{% else %}
+server {
+    listen {{ grafana_host_port }};
+    server_name {{ grafana_public_domain }};
+
+    location / {
+        proxy_pass http://{{ grafana_bind_address }}:{{ grafana_internal_port }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+}
+{% endif %}

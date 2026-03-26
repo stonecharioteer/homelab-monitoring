@@ -1,0 +1,76 @@
+global:
+  scrape_interval: {{ prometheus_scrape_interval }}
+  evaluation_interval: {{ prometheus_evaluation_interval }}
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - "localhost:{{ prometheus_web_port }}"
+
+{% set monitoring_target_host = node_exporter_host | default('127.0.0.1') %}
+{% set monitoring_target_port = node_exporter_port | default(node_exporter_port_default) %}
+  - job_name: monitoring_server
+    static_configs:
+      - targets:
+          - "{{ monitoring_target_host }}:{{ monitoring_target_port }}"
+        labels:
+          instance: "{{ ansible_host | default(inventory_hostname) }}"
+{% set ns = namespace(targets=[]) %}
+{% for group_name in prometheus_scrape_groups | default([]) %}
+{% for host in groups[group_name] | default([]) %}
+{% set host_address = hostvars[host].node_exporter_host | default(hostvars[host].ansible_host | default(host)) %}
+{% set host_port = hostvars[host].node_exporter_port | default(node_exporter_port_default) %}
+{% set target = host_address ~ ':' ~ host_port %}
+{% if target not in ns.targets %}
+{% set ns.targets = ns.targets + [target] %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% for target in prometheus_extra_targets | default([]) %}
+{% if target not in ns.targets %}
+{% set ns.targets = ns.targets + [target] %}
+{% endif %}
+{% endfor %}
+{% if ns.targets | length > 0 %}
+
+  - job_name: nodes
+    static_configs:
+      - targets:
+{% for target in ns.targets %}
+          - "{{ target }}"
+{% endfor %}
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: '([^:]+):\d+'
+        replacement: '$1'
+        target_label: instance
+{% endif %}
+{% if mac_battery_exporter_enabled | default(true) %}
+{% set ns_mac_battery = namespace(targets=[]) %}
+{% for host in groups['mac_nodes'] | default([]) %}
+{% set host_address = hostvars[host].mac_battery_exporter_host | default(hostvars[host].ansible_host | default(host)) %}
+{% set host_port = hostvars[host].mac_battery_exporter_port | default(mac_battery_exporter_port_default) %}
+{% set target = host_address ~ ':' ~ host_port %}
+{% if target not in ns_mac_battery.targets %}
+{% set ns_mac_battery.targets = ns_mac_battery.targets + [target] %}
+{% endif %}
+{% endfor %}
+{% if ns_mac_battery.targets | length > 0 %}
+
+  - job_name: mac_battery
+    static_configs:
+      - targets:
+{% for target in ns_mac_battery.targets %}
+          - "{{ target }}"
+{% endfor %}
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: '([^:]+):\d+'
+        replacement: '$1'
+        target_label: instance
+{% endif %}
+{% endif %}
