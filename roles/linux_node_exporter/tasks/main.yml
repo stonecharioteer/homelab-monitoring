@@ -121,6 +121,13 @@
     - node_exporter_enable_textfile_collector
     - node_exporter_enable_battery_metrics
 
+- name: Stop and disable apt-packaged prometheus-node-exporter if present
+  ansible.builtin.systemd:
+    name: prometheus-node-exporter
+    enabled: false
+    state: stopped
+  failed_when: false
+
 - name: Enable and start node_exporter service
   ansible.builtin.systemd:
     name: node_exporter
