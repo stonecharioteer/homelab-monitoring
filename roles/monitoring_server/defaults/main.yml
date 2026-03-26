@@ -1,24 +1,84 @@
-monitoring_stack_dir: /opt/monitoring
 monitoring_timezone: UTC
-monitoring_compose_command: "docker compose"
-monitoring_custom_metrics_dir: "{{ monitoring_stack_dir }}/node-exporter-textfile"
-monitoring_node_exporter_image: quay.io/prometheus/node-exporter:v1.8.2
-
-prometheus_bind_address: 0.0.0.0
-grafana_bind_address: 0.0.0.0
-
-prometheus_image: prom/prometheus:v2.53.4
-grafana_image: grafana/grafana-oss:11.2.0
+monitoring_scripts_dir: /usr/local/lib/homelab-monitoring
+monitoring_custom_metrics_dir: /var/lib/node_exporter/textfile_collector
 
 grafana_admin_user: admin
 grafana_admin_password: changeme
+grafana_manage_existing_admin_credentials: false
+grafana_install_image_renderer: true
+grafana_image_renderer_enable_service: true
+grafana_image_renderer_service_host: 127.0.0.1
+grafana_image_renderer_service_port: 8081
+grafana_image_renderer_server_url: "http://{{ grafana_image_renderer_service_host }}:{{ grafana_image_renderer_service_port }}/render"
+grafana_image_renderer_browser_path: ""
+grafana_image_renderer_browser_dependencies:
+  - libasound2t64
+  - libatk-bridge2.0-0
+  - libatk1.0-0
+  - libatspi2.0-0
+  - libcairo2
+  - libcups2
+  - libdrm2
+  - libgbm1
+  - libglib2.0-0
+  - libgtk-3-0
+  - libnspr4
+  - libnss3
+  - libpango-1.0-0
+  - libx11-6
+  - libx11-xcb1
+  - libxcb1
+  - libxcomposite1
+  - libxdamage1
+  - libxext6
+  - libxfixes3
+  - libxkbcommon0
+  - libxrandr2
+  - fonts-liberation
+grafana_scheme: http
+grafana_root_url: ""
+
+# TLS / self-signed CA
+grafana_ssl_enabled: true
+grafana_ssl_dir: /etc/ssl/homelab
+grafana_ssl_ca_key: "{{ grafana_ssl_dir }}/ca.key"
+grafana_ssl_ca_cert: "{{ grafana_ssl_dir }}/ca.crt"
+grafana_ssl_server_key: "{{ grafana_ssl_dir }}/server.key"
+grafana_ssl_server_cert: "{{ grafana_ssl_dir }}/server.crt"
+grafana_ssl_ca_common_name: Homelab CA
+grafana_ssl_ca_validity_days: 1825
+grafana_ssl_server_validity_days: 730
+grafana_ssl_renew_days_before_expiry: 30
+grafana_image_renderer_callback_url: ""
+grafana_image_renderer_token: "-"
 grafana_dashboards_enabled: true
 grafana_dashboard_provider_name: homelab
 grafana_dashboard_title: Homelab Overview
 
+# Grafana runs internally on 3000, nginx exposes it on 80 by default.
+grafana_bind_address: 127.0.0.1
+grafana_internal_port: 3000
+grafana_host_port: 80
+grafana_public_domain: _
+grafana_nginx_proxy_enabled: true
+
+prometheus_bind_address: 0.0.0.0
+prometheus_web_port: 9090
+prometheus_disable_private_users: true
+
 prometheus_scrape_interval: 15s
 prometheus_evaluation_interval: 15s
-prometheus_retention: 30d
+prometheus_retention: 90d
+
+prometheus_power_enabled: true
+prometheus_power_bind_address: 127.0.0.1
+prometheus_power_web_port: 9091
+prometheus_power_config_path: /etc/prometheus/prometheus-power.yml
+prometheus_power_storage_path: /var/lib/prometheus-power
+prometheus_power_retention: 550d
+prometheus_power_scrape_interval: 30s
+prometheus_power_evaluation_interval: 30s
+prometheus_power_metric_keep_regex: "homelab_ping_.*|homelab_speedtest_.*"
 
 prometheus_scrape_groups:
   - linux_nodes
@@ -33,6 +93,7 @@ mac_battery_exporter_port_default: 9255
 monitoring_ping_targets: []
 monitoring_ping_interval: 60s
 monitoring_ping_timeout_seconds: 1
+monitoring_ping_power_cut_quorum: 2
 
 monitoring_speedtest_enabled: true
 monitoring_speedtest_interval: 1h

@@ -1,147 +1,573 @@
 ---
-- name: Install Docker engine and compose tooling (Debian family)
-  when: ansible_os_family == "Debian"
-  block:
-    - name: Install Docker and compose plugin
-      ansible.builtin.apt:
-        name:
-          - docker.io
-          - docker-compose-plugin
-        state: present
-        update_cache: true
-    - name: Use docker compose plugin command
-      ansible.builtin.set_fact:
-        monitoring_compose_command: "docker compose"
-  rescue:
-    - name: Install Docker and legacy docker-compose package
-      ansible.builtin.apt:
-        name:
-          - docker.io
-          - docker-compose
-        state: present
-        update_cache: true
-    - name: Use legacy docker-compose command
-      ansible.builtin.set_fact:
-        monitoring_compose_command: "docker-compose"
+- name: Fail when OS family is unsupported for monitoring server role
+  ansible.builtin.fail:
+    msg: "This role currently supports Debian/Ubuntu monitoring servers only."
+  when: ansible_os_family != "Debian"
 
-- name: Install monitoring utility packages (Debian family)
+- name: Install base monitoring packages
   ansible.builtin.apt:
     name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
       - iputils-ping
+      - nginx
+      - prometheus
+      - software-properties-common
       - speedtest-cli
     state: present
     update_cache: true
-  when: ansible_os_family == "Debian"
 
-- name: Install Docker engine and compose tooling (RedHat family)
-  when: ansible_os_family == "RedHat"
-  block:
-    - name: Install Docker and compose plugin
-      ansible.builtin.dnf:
-        name:
-          - docker
-          - docker-compose-plugin
-        state: present
-    - name: Use docker compose plugin command
-      ansible.builtin.set_fact:
-        monitoring_compose_command: "docker compose"
-  rescue:
-    - name: Install Docker and legacy docker-compose package
-      ansible.builtin.dnf:
-        name:
-          - docker
-          - docker-compose
-        state: present
-    - name: Use legacy docker-compose command
-      ansible.builtin.set_fact:
-        monitoring_compose_command: "docker-compose"
-
-- name: Install monitoring utility packages (RedHat family)
-  ansible.builtin.dnf:
-    name:
-      - iputils
-      - speedtest-cli
+- name: Install browser dependencies for Grafana image renderer
+  ansible.builtin.apt:
+    name: "{{ grafana_image_renderer_browser_dependencies }}"
     state: present
-  when: ansible_os_family == "RedHat"
+    update_cache: true
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
 
-- name: Ensure Docker service is enabled and started
-  ansible.builtin.service:
-    name: docker
-    enabled: true
-    state: started
+- name: Download Grafana apt repository key
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /tmp/grafana.gpg.key
+    mode: "0644"
 
-- name: Ensure monitoring directory structure exists
-  ansible.builtin.file:
+- name: Install Grafana apt keyring
+  ansible.builtin.command: gpg --dearmor --yes -o /usr/share/keyrings/grafana-archive-keyring.gpg /tmp/grafana.gpg.key
+  args:
+    creates: /usr/share/keyrings/grafana-archive-keyring.gpg
+
+- name: Configure Grafana apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/grafana-archive-keyring.gpg] https://apt.grafana.com stable main"
+    filename: grafana
+    state: present
+
+- name: Gather package facts before Grafana installation
+  ansible.builtin.package_facts:
+    manager: auto
+
+- name: Detect whether Grafana is already installed
+  ansible.builtin.set_fact:
+    grafana_preinstalled: "{{ 'grafana' in ansible_facts.packages }}"
+
+- name: Install Grafana package
+  ansible.builtin.apt:
+    name: grafana
+    state: present
+    update_cache: true
+
+- name: Try installing Grafana image renderer service package
+  ansible.builtin.apt:
+    name: grafana-image-renderer
+    state: present
+    update_cache: true
+  register: grafana_image_renderer_pkg_install
+  ignore_errors: true
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Install Grafana image renderer plugin
+  ansible.builtin.command: /usr/sbin/grafana-cli plugins install grafana-image-renderer
+  register: grafana_image_renderer_install
+  changed_when: "'already installed' not in ((grafana_image_renderer_install.stdout | lower) ~ ' ' ~ (grafana_image_renderer_install.stderr | lower))"
+  failed_when: >
+    grafana_image_renderer_install.rc != 0 and
+    'already installed' not in ((grafana_image_renderer_install.stdout | lower) ~ ' ' ~ (grafana_image_renderer_install.stderr | lower))
+  when:
+    - grafana_install_image_renderer | bool
+    - (not (grafana_image_renderer_enable_service | bool)) or (grafana_image_renderer_pkg_install is defined and (grafana_image_renderer_pkg_install is failed))
+  notify: Restart grafana
+
+- name: Update Grafana image renderer plugin to latest
+  ansible.builtin.command: /usr/sbin/grafana-cli plugins update grafana-image-renderer
+  register: grafana_image_renderer_update
+  changed_when: >
+    'updated' in ((grafana_image_renderer_update.stdout | lower) ~ ' ' ~ (grafana_image_renderer_update.stderr | lower)) or
+    'downloaded and extracted' in ((grafana_image_renderer_update.stdout | lower) ~ ' ' ~ (grafana_image_renderer_update.stderr | lower))
+  failed_when: >
+    grafana_image_renderer_update.rc != 0 and
+    'up to date' not in ((grafana_image_renderer_update.stdout | lower) ~ ' ' ~ (grafana_image_renderer_update.stderr | lower)) and
+    'no updates available' not in ((grafana_image_renderer_update.stdout | lower) ~ ' ' ~ (grafana_image_renderer_update.stderr | lower))
+  when:
+    - grafana_install_image_renderer | bool
+    - (not (grafana_image_renderer_enable_service | bool)) or (grafana_image_renderer_pkg_install is defined and (grafana_image_renderer_pkg_install is failed))
+  notify: Restart grafana
+
+- name: Check whether grafana system user exists
+  ansible.builtin.command: getent passwd grafana
+  register: grafana_user_getent
+  changed_when: false
+  failed_when: false
+  when: not grafana_preinstalled
+
+- name: Create grafana system user when missing
+  ansible.builtin.user:
+    name: grafana
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+  when:
+    - not grafana_preinstalled
+    - grafana_user_getent.rc != 0
+
+- name: Detect Grafana image renderer executable paths
+  ansible.builtin.stat:
     path: "{{ item }}"
+  loop:
+    - /usr/bin/grafana-image-renderer
+    - /usr/local/bin/grafana-image-renderer
+    - /var/lib/grafana/plugins/grafana-image-renderer/plugin_start_linux_amd64
+    - /var/lib/grafana/plugins/grafana-image-renderer/plugin_start_linux_arm64
+  register: grafana_image_renderer_exec_stats
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Pick Grafana image renderer executable
+  ansible.builtin.set_fact:
+    grafana_image_renderer_exec_path: >-
+      {{
+        (grafana_image_renderer_exec_stats.results
+        | selectattr('stat.exists', 'equalto', true)
+        | map(attribute='item')
+        | list
+        | first) | default('')
+      }}
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Fail when Grafana image renderer executable is missing
+  ansible.builtin.fail:
+    msg: >-
+      Grafana image renderer executable was not found after installation.
+      Checked /usr/bin/grafana-image-renderer, /usr/local/bin/grafana-image-renderer,
+      and plugin binaries in /var/lib/grafana/plugins/grafana-image-renderer.
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+    - grafana_image_renderer_exec_path | length == 0
+
+- name: Find bundled browser binary from Grafana image renderer plugin
+  ansible.builtin.find:
+    paths: /var/lib/grafana/plugins/grafana-image-renderer
+    recurse: true
+    file_type: file
+    patterns: chrome-headless-shell
+  register: grafana_image_renderer_bundled_browser_find
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Build renderer browser candidate paths
+  ansible.builtin.set_fact:
+    grafana_image_renderer_browser_candidates: >-
+      {{
+        ['/usr/bin/chromium-browser', '/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome']
+        + (grafana_image_renderer_bundled_browser_find.files | map(attribute='path') | list)
+      }}
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Check renderer browser candidate paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ grafana_image_renderer_browser_candidates }}"
+  register: grafana_image_renderer_browser_candidate_stats
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Pick Grafana image renderer browser path
+  ansible.builtin.set_fact:
+    grafana_image_renderer_browser_path_effective: >-
+      {{
+        (grafana_image_renderer_browser_path | default('') | trim)
+        if (grafana_image_renderer_browser_path | default('') | trim | length > 0)
+        else (
+          (grafana_image_renderer_browser_candidate_stats.results
+          | selectattr('stat.exists', 'equalto', true)
+          | map(attribute='item')
+          | list
+          | first) | default('')
+        )
+      }}
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Fail when Grafana image renderer browser path is missing
+  ansible.builtin.fail:
+    msg: >-
+      No Chromium/Chrome executable found for Grafana image renderer.
+      Install a compatible browser or set grafana_image_renderer_browser_path.
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+    - grafana_image_renderer_browser_path_effective | length == 0
+
+- name: Ensure monitoring directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - path: "{{ monitoring_custom_metrics_dir }}"
+    - path: "{{ monitoring_scripts_dir }}"
+    - path: "{{ prometheus_power_storage_path }}"
+      owner: prometheus
+      group: prometheus
+    - path: /etc/grafana/provisioning
+    - path: /etc/grafana/provisioning/datasources
+    - path: /etc/grafana/provisioning/dashboards
+    - path: /var/lib/grafana/dashboards
+      owner: grafana
+      group: grafana
+
+# --- TLS / self-signed CA ---------------------------------------------------
+
+- name: Ensure SSL directory exists
+  ansible.builtin.file:
+    path: "{{ grafana_ssl_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: grafana_ssl_enabled
+
+- name: Generate private CA key
+  community.crypto.openssl_privatekey:
+    path: "{{ grafana_ssl_ca_key }}"
+    size: 4096
+    mode: "0600"
+  when: grafana_ssl_enabled
+
+- name: Generate private CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ grafana_ssl_ca_cert }}"
+    privatekey_path: "{{ grafana_ssl_ca_key }}"
+    provider: selfsigned
+    selfsigned_not_after: "+{{ grafana_ssl_ca_validity_days }}d"
+    force: false
+    mode: "0644"
+  when: grafana_ssl_enabled
+
+- name: Generate server private key
+  community.crypto.openssl_privatekey:
+    path: "{{ grafana_ssl_server_key }}"
+    size: 2048
+    mode: "0600"
+  when: grafana_ssl_enabled
+
+- name: Generate server CSR
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ grafana_ssl_server_key }}"
+    common_name: "{{ grafana_public_domain }}"
+    subject_alt_name:
+      - "DNS:{{ grafana_public_domain }}"
+  register: grafana_ssl_server_csr
+  when: grafana_ssl_enabled
+  changed_when: false
+
+- name: Check existing server certificate
+  ansible.builtin.stat:
+    path: "{{ grafana_ssl_server_cert }}"
+  register: grafana_ssl_server_cert_stat
+  when: grafana_ssl_enabled
+
+- name: Read existing server certificate info
+  community.crypto.x509_certificate_info:
+    path: "{{ grafana_ssl_server_cert }}"
+  register: grafana_ssl_server_cert_info
+  when:
+    - grafana_ssl_enabled
+    - grafana_ssl_server_cert_stat.stat.exists | default(false)
+
+- name: Determine if server certificate needs renewal
+  ansible.builtin.set_fact:
+    grafana_ssl_server_cert_needs_renewal: >-
+      {{
+        (not (grafana_ssl_server_cert_stat.stat.exists | default(false))) or
+        ((grafana_ssl_server_cert_info.not_after | default(ansible_date_time.iso8601) | to_datetime('%Y-%m-%dT%H:%M:%SZ')) - (ansible_date_time.iso8601 | to_datetime('%Y-%m-%dT%H:%M:%SZ'))).days < (grafana_ssl_renew_days_before_expiry | int)
+      }}
+  when: grafana_ssl_enabled
+
+- name: Sign server certificate with private CA
+  community.crypto.x509_certificate:
+    path: "{{ grafana_ssl_server_cert }}"
+    csr_content: "{{ grafana_ssl_server_csr.csr }}"
+    ownca_path: "{{ grafana_ssl_ca_cert }}"
+    ownca_privatekey_path: "{{ grafana_ssl_ca_key }}"
+    provider: ownca
+    ownca_not_after: "+{{ grafana_ssl_server_validity_days }}d"
+    mode: "0644"
+  when:
+    - grafana_ssl_enabled
+    - grafana_ssl_server_cert_needs_renewal | bool
+  notify: Restart nginx
+
+- name: Display CA certificate path for client trust
+  ansible.builtin.debug:
+    msg: >-
+      Self-signed CA certificate is at {{ grafana_ssl_ca_cert }} on the monitoring server.
+      Copy it to your client devices and add it to their trust stores for warning-free HTTPS.
+      Example for macOS: scp root@{{ grafana_public_domain }}:{{ grafana_ssl_ca_cert }} /tmp/homelab-ca.crt &&
+      sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/homelab-ca.crt
+  when: grafana_ssl_enabled
+
+# --- Grafana configuration --------------------------------------------------
+
+- name: Override Grafana scheme to HTTPS when SSL is enabled
+  ansible.builtin.set_fact:
+    grafana_scheme: https
+  when:
+    - grafana_ssl_enabled
+    - grafana_public_domain != "_"
+
+- name: Configure Grafana bind address
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: server
+    option: http_addr
+    value: "{{ grafana_bind_address }}"
+    mode: "0640"
+  notify: Restart grafana
+
+- name: Configure Grafana internal port
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: server
+    option: http_port
+    value: "{{ grafana_internal_port }}"
+    mode: "0640"
+  notify: Restart grafana
+
+- name: Compute effective Grafana public and callback URLs
+  ansible.builtin.set_fact:
+    grafana_root_url_effective: >-
+      {{
+        (grafana_root_url | default('') | trim)
+        if (grafana_root_url | default('') | trim | length > 0)
+        else (grafana_scheme ~ '://' ~ grafana_public_domain ~ '/')
+      }}
+    grafana_image_renderer_callback_url_effective: >-
+      {{
+        (grafana_image_renderer_callback_url | default('') | trim)
+        if (grafana_image_renderer_callback_url | default('') | trim | length > 0)
+        else ('http://127.0.0.1:' ~ (grafana_internal_port | string) ~ '/')
+      }}
+  when: grafana_public_domain != "_"
+
+- name: Configure Grafana public domain
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: server
+    option: domain
+    value: "{{ grafana_public_domain }}"
+    mode: "0640"
+  when: grafana_public_domain != "_"
+  notify: Restart grafana
+
+- name: Configure Grafana root URL
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: server
+    option: root_url
+    value: "{{ grafana_root_url_effective }}"
+    mode: "0640"
+  when: grafana_public_domain != "_"
+  notify: Restart grafana
+
+- name: Configure Grafana renderer service URL
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: rendering
+    option: server_url
+    value: "{{ grafana_image_renderer_server_url }}"
+    mode: "0640"
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+  notify: Restart grafana
+
+- name: Configure Grafana renderer callback URL
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: rendering
+    option: callback_url
+    value: "{{ grafana_image_renderer_callback_url_effective }}"
+    mode: "0640"
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+    - grafana_public_domain != "_"
+  notify: Restart grafana
+
+- name: Configure Grafana renderer token
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: rendering
+    option: renderer_token
+    value: "{{ grafana_image_renderer_token }}"
+    mode: "0640"
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+  notify: Restart grafana
+
+- name: Configure Grafana admin username
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: security
+    option: admin_user
+    value: "{{ grafana_admin_user }}"
+    mode: "0640"
+  when: (not grafana_preinstalled) or (grafana_manage_existing_admin_credentials | bool)
+  notify: Restart grafana
+
+- name: Configure Grafana admin password
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: security
+    option: admin_password
+    value: "{{ grafana_admin_password }}"
+    mode: "0640"
+  when: (not grafana_preinstalled) or (grafana_manage_existing_admin_credentials | bool)
+  notify: Restart grafana
+
+- name: Configure Prometheus runtime arguments
+  ansible.builtin.lineinfile:
+    path: /etc/default/prometheus
+    regexp: '^ARGS='
+    line: 'ARGS="--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/prometheus --web.console.templates=/usr/share/prometheus/consoles --web.console.libraries=/usr/share/prometheus/console_libraries --web.listen-address={{ prometheus_bind_address }}:{{ prometheus_web_port }} --storage.tsdb.retention.time={{ prometheus_retention }}"'
+    mode: "0644"
+  notify: Restart prometheus
+
+- name: Ensure Prometheus systemd override directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/prometheus.service.d
     state: directory
     owner: root
     group: root
     mode: "0755"
-  loop:
-    - "{{ monitoring_stack_dir }}"
-    - "{{ monitoring_stack_dir }}/prometheus"
-    - "{{ monitoring_stack_dir }}/grafana"
-    - "{{ monitoring_stack_dir }}/grafana/provisioning"
-    - "{{ monitoring_stack_dir }}/grafana/provisioning/datasources"
-    - "{{ monitoring_stack_dir }}/grafana/provisioning/dashboards"
-    - "{{ monitoring_stack_dir }}/grafana/dashboards"
-    - "{{ monitoring_custom_metrics_dir }}"
-    - /usr/local/lib/homelab-monitoring
+  when: prometheus_disable_private_users
 
-- name: Render docker compose file
-  ansible.builtin.template:
-    src: docker-compose.yml.j2
-    dest: "{{ monitoring_stack_dir }}/docker-compose.yml"
+- name: Disable systemd PrivateUsers for Prometheus
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/prometheus.service.d/override.conf
     owner: root
     group: root
     mode: "0644"
+    content: |
+      [Service]
+      PrivateUsers=no
+  when: prometheus_disable_private_users
+  notify: Restart prometheus
 
 - name: Render Prometheus config
   ansible.builtin.template:
     src: prometheus.yml.j2
-    dest: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+    dest: /etc/prometheus/prometheus.yml
     owner: root
     group: root
     mode: "0644"
+  notify: Restart prometheus
+
+- name: Render power Prometheus config
+  ansible.builtin.template:
+    src: prometheus-power.yml.j2
+    dest: "{{ prometheus_power_config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: prometheus_power_enabled
+  notify: Restart prometheus power
 
 - name: Render Prometheus alert rules
   ansible.builtin.template:
     src: alert-rules.yml.j2
-    dest: "{{ monitoring_stack_dir }}/prometheus/alert-rules.yml"
+    dest: /etc/prometheus/alert-rules.yml
     owner: root
     group: root
     mode: "0644"
+  notify: Restart prometheus
+
+- name: Render power Prometheus systemd unit
+  ansible.builtin.template:
+    src: prometheus-power.service.j2
+    dest: /etc/systemd/system/prometheus-power.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: prometheus_power_enabled
+  notify: Restart prometheus power
 
 - name: Render Grafana datasource provisioning
   ansible.builtin.template:
     src: grafana-datasource.yml.j2
-    dest: "{{ monitoring_stack_dir }}/grafana/provisioning/datasources/prometheus.yml"
+    dest: /etc/grafana/provisioning/datasources/prometheus.yml
     owner: root
     group: root
     mode: "0644"
+  notify: Restart grafana
 
 - name: Render Grafana dashboard provider
   ansible.builtin.template:
     src: grafana-dashboard-provider.yml.j2
-    dest: "{{ monitoring_stack_dir }}/grafana/provisioning/dashboards/homelab.yml"
+    dest: /etc/grafana/provisioning/dashboards/homelab.yml
     owner: root
     group: root
     mode: "0644"
   when: grafana_dashboards_enabled
+  notify: Restart grafana
 
 - name: Render Grafana homelab dashboard
   ansible.builtin.template:
     src: grafana-homelab-overview.json.j2
-    dest: "{{ monitoring_stack_dir }}/grafana/dashboards/homelab-overview.json"
+    dest: /var/lib/grafana/dashboards/homelab-overview.json
+    owner: grafana
+    group: grafana
+    mode: "0644"
+  when: grafana_dashboards_enabled
+  notify: Restart grafana
+
+- name: Render nginx site for Grafana reverse proxy
+  ansible.builtin.template:
+    src: grafana-nginx.conf.j2
+    dest: /etc/nginx/sites-available/grafana
     owner: root
     group: root
     mode: "0644"
-  when: grafana_dashboards_enabled
+  when: grafana_nginx_proxy_enabled
+  notify: Restart nginx
+
+- name: Enable nginx site for Grafana reverse proxy
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/grafana
+    dest: /etc/nginx/sites-enabled/grafana
+    state: link
+    force: true
+  when: grafana_nginx_proxy_enabled
+  notify: Restart nginx
+
+- name: Disable default nginx site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  when: grafana_nginx_proxy_enabled
+  notify: Restart nginx
 
 - name: Render ping metrics collection script
   ansible.builtin.template:
     src: collect_ping_metrics.sh.j2
-    dest: /usr/local/lib/homelab-monitoring/collect_ping_metrics.sh
+    dest: "{{ monitoring_scripts_dir }}/collect_ping_metrics.sh"
     owner: root
     group: root
     mode: "0755"
@@ -165,7 +591,7 @@
 - name: Render speedtest metrics collection script
   ansible.builtin.template:
     src: collect_speedtest_metrics.sh.j2
-    dest: /usr/local/lib/homelab-monitoring/collect_speedtest_metrics.sh
+    dest: "{{ monitoring_scripts_dir }}/collect_speedtest_metrics.sh"
     owner: root
     group: root
     mode: "0755"
@@ -189,32 +615,96 @@
     mode: "0644"
   when: monitoring_speedtest_enabled
 
-- name: Validate docker compose is installed
-  ansible.builtin.command: "{{ monitoring_compose_command }} version"
-  register: docker_compose_version
-  changed_when: false
-
-- name: Pull and start monitoring stack
-  ansible.builtin.command: "{{ monitoring_compose_command }} up -d --pull always --remove-orphans"
-  args:
-    chdir: "{{ monitoring_stack_dir }}"
-  register: compose_up
-  changed_when: >-
-    ('Creating' in compose_up.stdout) or
-    ('Recreating' in compose_up.stdout) or
-    ('Starting' in compose_up.stdout) or
-    ('Pulling' in compose_up.stdout) or
-    ('Creating' in compose_up.stderr) or
-    ('Recreating' in compose_up.stderr) or
-    ('Starting' in compose_up.stderr) or
-    ('Pulling' in compose_up.stderr)
+- name: Render Grafana image renderer systemd unit
+  ansible.builtin.template:
+    src: grafana-image-renderer.service.j2
+    dest: /etc/systemd/system/grafana-image-renderer.service
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+  notify: Restart grafana image renderer
 
 - name: Reload systemd daemon
   ansible.builtin.systemd:
     daemon_reload: true
 
+- name: Ensure Prometheus service is enabled and started
+  ansible.builtin.systemd:
+    name: prometheus
+    enabled: true
+    state: started
+
+- name: Ensure power Prometheus service is enabled and started
+  ansible.builtin.systemd:
+    name: prometheus-power
+    enabled: true
+    state: started
+  when: prometheus_power_enabled
+
+- name: Ensure Grafana service is enabled and started
+  ansible.builtin.systemd:
+    name: grafana-server
+    enabled: true
+    state: started
+
+- name: Ensure Grafana image renderer service is enabled and started
+  ansible.builtin.systemd:
+    name: grafana-image-renderer
+    enabled: true
+    state: started
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+
+- name: Restart Grafana image renderer after plugin install/update
+  ansible.builtin.systemd:
+    name: grafana-image-renderer
+    state: restarted
+  when:
+    - grafana_install_image_renderer | bool
+    - grafana_image_renderer_enable_service | bool
+    - (grafana_image_renderer_install is defined and grafana_image_renderer_install is changed) or (grafana_image_renderer_update is defined and grafana_image_renderer_update is changed)
+
+- name: Ensure nginx service is enabled and started
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+  when: grafana_nginx_proxy_enabled
+
+- name: Flush service handlers
+  ansible.builtin.meta: flush_handlers
+
 - name: Run ping metrics collection once
-  ansible.builtin.command: /usr/local/lib/homelab-monitoring/collect_ping_metrics.sh "{{ monitoring_custom_metrics_dir }}"
+  ansible.builtin.command: "{{ monitoring_scripts_dir }}/collect_ping_metrics.sh {{ monitoring_custom_metrics_dir }}"
+  changed_when: false
+
+- name: Run speedtest metrics collection once
+  ansible.builtin.command: "{{ monitoring_scripts_dir }}/collect_speedtest_metrics.sh {{ monitoring_custom_metrics_dir }}"
+  changed_when: false
+  when: monitoring_speedtest_enabled
+
+- name: Validate textfile collector metric files
+  ansible.builtin.shell: |
+    set -euo pipefail
+    found=0
+    for file in "{{ monitoring_custom_metrics_dir }}"/*.prom; do
+      [ -e "${file}" ] || continue
+      found=1
+      if ! promtool check metrics < "${file}" >/dev/null 2>&1; then
+        echo "Invalid metrics format in ${file}"
+        promtool check metrics < "${file}"
+        exit 1
+      fi
+    done
+    if [ "${found}" -eq 0 ]; then
+      exit 0
+    fi
+  args:
+    executable: /bin/bash
   changed_when: false
 
 - name: Enable and start ping metrics timer
