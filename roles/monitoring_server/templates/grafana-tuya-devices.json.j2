@@ -196,8 +196,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(tuya_energy_kwh{room=~\"$room\",device=~\"$device\"}[5m])",
-          "legendFormat": "{% raw %}{{room}} / {{device}} (rate){% endraw %}"
+          "expr": "increase(tuya_energy_kwh_total{room=~\"$room\",device=~\"$device\"}[1h])",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
         }
       ]
     },

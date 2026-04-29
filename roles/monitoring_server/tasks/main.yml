@@ -668,6 +668,7 @@
     src: /etc/nginx/sites-available/homelab
     dest: /etc/nginx/sites-enabled/homelab
     state: link
+    force: true
   notify: Reload nginx
 
 - name: Ensure nginx is enabled and started
