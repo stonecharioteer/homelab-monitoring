@@ -2,9 +2,6 @@
 - name: Deploy central Prometheus + Grafana stack
   import_playbook: monitoring-server.yml
 
-- name: Deploy Tuya Prometheus Exporter
-  import_playbook: tuya-exporter.yml
-
 - name: Install node_exporter on Linux + Proxmox hosts
   import_playbook: node-exporter-linux.yml
 

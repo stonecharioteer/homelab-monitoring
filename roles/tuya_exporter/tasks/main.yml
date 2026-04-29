@@ -51,6 +51,7 @@
       -C {{ tuya_exporter_source_dir }} . | gzip -n > /tmp/tuya-exporter-source.tar.gz
   delegate_to: localhost
   run_once: true
+  become: false
   changed_when: false
 
 - name: Ensure tuya exporter directories exist
