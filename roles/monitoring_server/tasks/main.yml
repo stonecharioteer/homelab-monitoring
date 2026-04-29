@@ -620,6 +620,24 @@
 
 # --- Subpath routing via nginx ----------------------------------------------
 
+- name: Ensure homelab web root exists
+  ansible.builtin.file:
+    path: /var/www/homelab
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: homelab_subpath_routing_enabled | default(false)
+
+- name: Render homelab landing page
+  ansible.builtin.template:
+    src: nginx-landing.html.j2
+    dest: /var/www/homelab/index.html
+    owner: root
+    group: root
+    mode: "0644"
+  when: homelab_subpath_routing_enabled | default(false)
+
 - name: Render nginx subpath routing config
   ansible.builtin.template:
     src: nginx-homelab.conf.j2

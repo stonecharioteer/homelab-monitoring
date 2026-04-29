@@ -33,6 +33,7 @@
       fi
     done
   args:
+    executable: /bin/bash
     creates: /usr/local/bin/uv
 
 - name: Create temporary archive of tuya exporter source
