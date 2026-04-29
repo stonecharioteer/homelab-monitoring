@@ -20,3 +20,14 @@ scrape_configs:
       - source_labels: [__name__]
         regex: "{{ prometheus_power_metric_keep_regex }}"
         action: keep
+
+{% if tuya_exporter_enabled | default(true) %}
+{% set tuya_target_host = tuya_exporter_host | default('127.0.0.1') %}
+{% set tuya_target_port = tuya_exporter_port | default(8000) %}
+  - job_name: tuya
+    static_configs:
+      - targets:
+          - "{{ tuya_target_host }}:{{ tuya_target_port }}"
+        labels:
+          instance: "{{ ansible_host | default(inventory_hostname) }}"
+{% endif %}
