@@ -11,6 +11,10 @@ server {
         proxy_http_version 1.1;
     }
 
+    location /tuya {
+        return 301 /tuya/;
+    }
+
     location /tuya/ {
         proxy_pass http://{{ tuya_exporter_host | default('127.0.0.1') }}:{{ tuya_exporter_port | default(8000) }};
         proxy_set_header Host $host;

@@ -12,9 +12,6 @@
     - monitoring_server
     - role: tuya_exporter
       vars:
-        tuya_client_key: "{{ vault_tuya_client_key }}"
-        tuya_client_secret: "{{ vault_tuya_client_secret }}"
-        tuya_api_region: "{{ vault_tuya_api_region | default('in') }}"
         # Optional: pre-populate switches.toml via ansible vars
         # tuya_switches:
         #   - id: bf...
