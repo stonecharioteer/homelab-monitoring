@@ -3,7 +3,7 @@ tuya_exporter_source_dir: "{{ playbook_dir }}/../../control-tuya-devices"
 tuya_exporter_enabled: true
 tuya_exporter_port: 8000
 
-# URL prefix for the web UI when served behind a reverse proxy (e.g. /tuya).
-# Leave empty to serve at root.  Prometheus scrapes /metrics directly and is
-# unaffected by this setting.
-tuya_exporter_subpath: ""
+# URL prefix for the web UI when served behind a reverse proxy.
+# The monitoring_server nginx config serves the exporter at /tuya/ by default.
+# Prometheus scrapes /metrics directly and is unaffected by this setting.
+tuya_exporter_subpath: "/tuya"

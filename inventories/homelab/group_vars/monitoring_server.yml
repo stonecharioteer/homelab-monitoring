@@ -19,14 +19,6 @@ monitoring_custom_metrics_dir: /var/lib/node_exporter/textfile_collector
 grafana_admin_user: admin
 grafana_admin_password: change-me-now
 
-# Subpath routing — expose Grafana and Tuya exporter under URL prefixes.
-# When enabled, nginx is installed and Tailscale serve proxies to nginx.
-#   https://monitoring.home.arpa/grafana/  -> Grafana
-#   https://monitoring.home.arpa/tuya/     -> Tuya exporter web UI
-# homelab_subpath_routing_enabled: true
-# grafana_subpath: "grafana"
-# tuya_exporter_subpath: "/tuya"
-
 # Tuya IoT Platform credentials for the Prometheus exporter.
 # Set these in an Ansible Vault file (e.g., group_vars/monitoring_server.vault.yml)
 # or encrypt this file with: ansible-vault encrypt group_vars/monitoring_server.yml

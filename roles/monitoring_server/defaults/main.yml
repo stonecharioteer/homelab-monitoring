@@ -97,13 +97,12 @@ tuya_exporter_enabled: true
 tuya_exporter_host: 127.0.0.1
 tuya_exporter_port: 8000
 
-# Subpath routing
-# When enabled, nginx is installed as a reverse proxy and Tailscale serve
-# points to nginx instead of Grafana directly.  Services are exposed at:
+# nginx reverse proxy
+# All services are served through nginx with URL prefixes:
+#   /          -> landing page
 #   /grafana/  -> Grafana
 #   /tuya/     -> Tuya exporter web UI
-homelab_subpath_routing_enabled: false
 homelab_nginx_bind_address: 127.0.0.1
 homelab_nginx_port: 8080
-grafana_subpath: ""
-tuya_exporter_subpath: ""
+grafana_subpath: "grafana"
+tuya_exporter_subpath: "/tuya"
