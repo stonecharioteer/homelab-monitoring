@@ -691,11 +691,15 @@
 - name: Run ping metrics collection once
   ansible.builtin.command: "{{ monitoring_scripts_dir }}/collect_ping_metrics.sh {{ monitoring_custom_metrics_dir }}"
   changed_when: false
+  args:
+    creates: "{{ monitoring_custom_metrics_dir }}/ping.prom"
 
 - name: Run speedtest metrics collection once
   ansible.builtin.command: "{{ monitoring_scripts_dir }}/collect_speedtest_metrics.sh {{ monitoring_custom_metrics_dir }}"
   changed_when: false
   when: monitoring_speedtest_enabled
+  args:
+    creates: "{{ monitoring_custom_metrics_dir }}/speedtest.prom"
 
 - name: Validate textfile collector metric files
   ansible.builtin.shell: |
