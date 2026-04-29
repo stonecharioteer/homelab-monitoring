@@ -27,7 +27,7 @@
           "type": "prometheus",
           "uid": "homelab-prometheus"
         },
-        "query": "label_values(tuya_power_watts, room)",
+        "query": "label_values(tuya_device_info, room)",
         "refresh": 1,
         "includeAll": true,
         "multi": true,
@@ -47,7 +47,7 @@
           "type": "prometheus",
           "uid": "homelab-prometheus"
         },
-        "query": "label_values(tuya_power_watts{room=~\"$room\"}, device)",
+        "query": "label_values(tuya_device_info{room=~\"$room\"}, device)",
         "refresh": 1,
         "includeAll": true,
         "multi": true,
@@ -92,7 +92,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tuya_power_watts{room=~\"$room\",device=~\"$device\"}",
+          "expr": "tuya_power_watts * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
           "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
         }
       ]
@@ -126,7 +126,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tuya_voltage_volts{room=~\"$room\",device=~\"$device\"}",
+          "expr": "tuya_voltage_volts * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
           "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
         }
       ]
@@ -161,7 +161,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tuya_current_amps{room=~\"$room\",device=~\"$device\"}",
+          "expr": "tuya_current_amps * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
           "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
         }
       ]
@@ -169,7 +169,7 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Energy Consumption (kWh)",
+      "title": "Energy — Today (kWh so far)",
       "datasource": {
         "type": "prometheus",
         "uid": "homelab-prometheus"
@@ -196,7 +196,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(tuya_energy_kwh_total{room=~\"$room\",device=~\"$device\"}[1h])",
+          "expr": "tuya_energy_kwh * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
           "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
         }
       ]
@@ -237,7 +237,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tuya_online{room=~\"$room\",device=~\"$device\"}",
+          "expr": "tuya_online * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
           "legendFormat": "{% raw %}{{device}}{% endraw %}"
         }
       ]
@@ -278,8 +278,43 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "tuya_switch_state{room=~\"$room\",device=~\"$device\"}",
+          "expr": "tuya_switch_state * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
           "legendFormat": "{% raw %}{{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Energy — Hourly Consumption (kWh)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(tuya_energy_joules_total[1h]) / 3.6e6 * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
         }
       ]
     }

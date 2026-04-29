@@ -45,7 +45,7 @@
       --exclude='.pytest_cache' \
       --exclude='.ruff_cache' \
       --exclude='logs' \
-      --exclude='rooms.db' \
+      --exclude='tuya.db' \
       --exclude='__pycache__' \
       --exclude='*.pyc' \
       -C {{ tuya_exporter_source_dir }} . | gzip -n > /tmp/tuya-exporter-source.tar.gz

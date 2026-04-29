@@ -8,7 +8,7 @@ User=tuya
 Group=tuya
 WorkingDirectory=/opt/tuya-exporter
 Environment="PATH=/opt/tuya-exporter/.venv/bin:/usr/local/bin:/usr/bin:/bin"
-Environment="TUYA_ROOM_DB=/var/lib/tuya-exporter/rooms.db"
+Environment="TUYA_DB_PATH=/var/lib/tuya-exporter/tuya.db"
 {% if tuya_exporter_subpath | default('') | length > 0 %}
 Environment="TUYA_SUBPATH={{ tuya_exporter_subpath }}"
 {% endif %}
