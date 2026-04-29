@@ -1,0 +1,26 @@
+server {
+    listen {{ homelab_nginx_bind_address }}:{{ homelab_nginx_port }};
+    server_name _;
+
+    location /grafana/ {
+        proxy_pass http://{{ grafana_bind_address }}:{{ grafana_internal_port }}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+
+    location /tuya/ {
+        proxy_pass http://{{ tuya_exporter_host | default('127.0.0.1') }}:{{ tuya_exporter_port | default(8000) }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+
+    location / {
+        return 301 /grafana/;
+    }
+}

@@ -1,0 +1,26 @@
+"""WSGI wrapper to optionally mount the Tuya exporter under a URL prefix.
+
+Set TUYA_SUBPATH=/tuya (or any prefix without trailing slash) to activate.
+When unset/empty the app behaves exactly as before.
+"""
+
+import os
+from tuya.web import app as _app
+
+_prefix = os.getenv("TUYA_SUBPATH", "").rstrip("/")
+
+
+class _PrefixMiddleware:
+    def __init__(self, app, prefix):
+        self.app = app
+        self.prefix = prefix
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO", "")
+        if self.prefix and path.startswith(self.prefix):
+            environ["SCRIPT_NAME"] = self.prefix
+            environ["PATH_INFO"] = path[len(self.prefix) :] or "/"
+        return self.app(environ, start_response)
+
+
+app = _PrefixMiddleware(_app, _prefix)

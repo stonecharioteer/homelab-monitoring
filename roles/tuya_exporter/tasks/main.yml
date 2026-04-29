@@ -1,0 +1,124 @@
+---
+- name: Ensure tuya exporter group exists
+  ansible.builtin.group:
+    name: tuya
+    system: true
+    state: present
+
+- name: Ensure tuya exporter user exists
+  ansible.builtin.user:
+    name: tuya
+    group: tuya
+    system: true
+    shell: /usr/sbin/nologin
+    home: /opt/tuya-exporter
+    create_home: true
+    state: present
+
+- name: Ensure curl is installed
+  ansible.builtin.apt:
+    name: curl
+    state: present
+    update_cache: true
+
+- name: Install uv via Astral install script
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -LsSf https://astral.sh/uv/install.sh | env INSTALLER_NO_MODIFY_PATH=1 sh
+    for dir in "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+      if [ -f "$dir/uv" ]; then
+        cp "$dir/uv" /usr/local/bin/uv
+        chmod +x /usr/local/bin/uv
+        break
+      fi
+    done
+  args:
+    creates: /usr/local/bin/uv
+
+- name: Create temporary archive of tuya exporter source
+  ansible.builtin.shell: |
+    set -euo pipefail
+    tar cf - \
+      --exclude='.git' \
+      --exclude='.venv' \
+      --exclude='.pytest_cache' \
+      --exclude='.ruff_cache' \
+      --exclude='logs' \
+      --exclude='rooms.db' \
+      --exclude='__pycache__' \
+      --exclude='*.pyc' \
+      -C {{ tuya_exporter_source_dir }} . | gzip -n > /tmp/tuya-exporter-source.tar.gz
+  delegate_to: localhost
+  run_once: true
+  changed_when: false
+
+- name: Ensure tuya exporter directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('tuya') }}"
+    group: "{{ item.group | default('tuya') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - path: /opt/tuya-exporter
+    - path: /var/lib/tuya-exporter
+      mode: "0750"
+
+- name: Extract tuya exporter source
+  ansible.builtin.unarchive:
+    src: /tmp/tuya-exporter-source.tar.gz
+    dest: /opt/tuya-exporter
+    owner: tuya
+    group: tuya
+  notify: Restart tuya exporter
+
+- name: Install tuya exporter dependencies (creates .venv)
+  ansible.builtin.command:
+    cmd: uv sync --no-dev
+    chdir: /opt/tuya-exporter
+  become_user: tuya
+  changed_when: true
+
+- name: Ensure .env file exists
+  ansible.builtin.template:
+    src: env.j2
+    dest: /opt/tuya-exporter/.env
+    owner: tuya
+    group: tuya
+    mode: "0600"
+  notify: Restart tuya exporter
+
+- name: Ensure switches.toml exists
+  ansible.builtin.template:
+    src: switches.toml.j2
+    dest: /opt/tuya-exporter/switches.toml
+    owner: tuya
+    group: tuya
+    mode: "0600"
+  notify: Restart tuya exporter
+
+- name: Deploy WSGI subpath wrapper
+  ansible.builtin.template:
+    src: wsgi_wrapper.py.j2
+    dest: /opt/tuya-exporter/wsgi_wrapper.py
+    owner: tuya
+    group: tuya
+    mode: "0644"
+  when: tuya_exporter_subpath | default('') | length > 0
+  notify: Restart tuya exporter
+
+- name: Install systemd service
+  ansible.builtin.template:
+    src: tuya-exporter.service.j2
+    dest: /etc/systemd/system/tuya-exporter.service
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart tuya exporter
+
+- name: Enable and start tuya exporter
+  ansible.builtin.systemd:
+    name: tuya-exporter
+    enabled: true
+    state: started
+    daemon_reload: true

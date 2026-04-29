@@ -18,6 +18,13 @@
     state: present
     update_cache: true
 
+- name: Install nginx for subpath routing
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+  when: homelab_subpath_routing_enabled | default(false)
+
 # --- Tailscale ---------------------------------------------------------------
 
 - name: Download Tailscale install script
@@ -312,7 +319,7 @@
       {{
         (grafana_root_url | default('') | trim)
         if (grafana_root_url | default('') | trim | length > 0)
-        else (grafana_scheme ~ '://' ~ grafana_public_domain ~ '/')
+        else (grafana_scheme ~ '://' ~ grafana_public_domain ~ '/' ~ (grafana_subpath | default('')) ~ ('/' if (grafana_subpath | default('') | length > 0) else ''))
       }}
     grafana_image_renderer_callback_url_effective: >-
       {{
@@ -495,6 +502,18 @@
   when: grafana_dashboards_enabled
   notify: Restart grafana
 
+- name: Render Grafana Tuya devices dashboard
+  ansible.builtin.template:
+    src: grafana-tuya-devices.json.j2
+    dest: /var/lib/grafana/dashboards/tuya-devices.json
+    owner: grafana
+    group: grafana
+    mode: "0644"
+  when:
+    - grafana_dashboards_enabled
+    - tuya_exporter_enabled | default(true)
+  notify: Restart grafana
+
 - name: Render ping metrics collection script
   ansible.builtin.template:
     src: collect_ping_metrics.sh.j2
@@ -599,12 +618,57 @@
     - grafana_image_renderer_enable_service | bool
     - (grafana_image_renderer_install is defined and grafana_image_renderer_install is changed) or (grafana_image_renderer_update is defined and grafana_image_renderer_update is changed)
 
-- name: Configure Tailscale serve for Grafana
+# --- Subpath routing via nginx ----------------------------------------------
+
+- name: Render nginx subpath routing config
+  ansible.builtin.template:
+    src: nginx-homelab.conf.j2
+    dest: /etc/nginx/sites-available/homelab
+    mode: "0644"
+  when: homelab_subpath_routing_enabled | default(false)
+  notify: Reload nginx
+
+- name: Enable nginx homelab site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/homelab
+    dest: /etc/nginx/sites-enabled/homelab
+    state: link
+  when: homelab_subpath_routing_enabled | default(false)
+  notify: Reload nginx
+
+- name: Disable nginx default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  when: homelab_subpath_routing_enabled | default(false)
+  notify: Reload nginx
+
+- name: Ensure nginx is enabled and started
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+  when: homelab_subpath_routing_enabled | default(false)
+
+# --- Tailscale serve ---------------------------------------------------------
+
+- name: Configure Tailscale serve for Grafana (direct)
   ansible.builtin.command:
     cmd: tailscale serve --bg --https=443 http://{{ grafana_bind_address }}:{{ grafana_internal_port }}
   register: tailscale_serve_result
   changed_when: "'already serving' not in (tailscale_serve_result.stderr | default(''))"
-  when: grafana_tailscale_serve_enabled
+  when:
+    - grafana_tailscale_serve_enabled
+    - not (homelab_subpath_routing_enabled | default(false))
+
+- name: Configure Tailscale serve for homelab (via nginx)
+  ansible.builtin.command:
+    cmd: tailscale serve --bg --https=443 http://{{ homelab_nginx_bind_address }}:{{ homelab_nginx_port }}
+  register: tailscale_serve_result
+  changed_when: "'already serving' not in (tailscale_serve_result.stderr | default(''))"
+  when:
+    - grafana_tailscale_serve_enabled
+    - homelab_subpath_routing_enabled | default(false)
 
 - name: Flush service handlers
   ansible.builtin.meta: flush_handlers

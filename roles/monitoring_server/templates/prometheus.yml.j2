@@ -19,6 +19,17 @@ scrape_configs:
           - "{{ monitoring_target_host }}:{{ monitoring_target_port }}"
         labels:
           instance: "{{ ansible_host | default(inventory_hostname) }}"
+{% if tuya_exporter_enabled | default(true) %}
+{% set tuya_target_host = tuya_exporter_host | default('127.0.0.1') %}
+{% set tuya_target_port = tuya_exporter_port | default(8000) %}
+
+  - job_name: tuya
+    static_configs:
+      - targets:
+          - "{{ tuya_target_host }}:{{ tuya_target_port }}"
+        labels:
+          instance: "{{ ansible_host | default(inventory_hostname) }}"
+{% endif %}
 {% set ns = namespace(targets=[]) %}
 {% for group_name in prometheus_scrape_groups | default([]) %}
 {% for host in groups[group_name] | default([]) %}
