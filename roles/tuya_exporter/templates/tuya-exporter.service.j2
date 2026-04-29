@@ -13,7 +13,11 @@ Environment="TUYA_ROOM_DB=/var/lib/tuya-exporter/rooms.db"
 Environment="TUYA_SUBPATH={{ tuya_exporter_subpath }}"
 {% endif %}
 EnvironmentFile=/opt/tuya-exporter/.env
-ExecStart=/opt/tuya-exporter/.venv/bin/gunicorn -w 1 --timeout 120 -b 0.0.0.0:{{ tuya_exporter_port }} {% if tuya_exporter_subpath | default('') | length > 0 %}wsgi_wrapper:app{% else %}tuya.web:app{% endif %}
+{% if tuya_exporter_subpath | default('') | length > 0 %}
+ExecStart=/opt/tuya-exporter/.venv/bin/gunicorn -w 1 --timeout 120 -b 0.0.0.0:{{ tuya_exporter_port }} wsgi_wrapper:app
+{% else %}
+ExecStart=/opt/tuya-exporter/.venv/bin/gunicorn -w 1 --timeout 120 -b 0.0.0.0:{{ tuya_exporter_port }} tuya.web:app
+{% endif %}
 Restart=always
 RestartSec=5
 

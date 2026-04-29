@@ -348,6 +348,18 @@
   when: grafana_public_domain != "_"
   notify: Restart grafana
 
+- name: Configure Grafana to serve from sub-path
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: server
+    option: serve_from_sub_path
+    value: "true"
+    mode: "0640"
+  when:
+    - grafana_public_domain != "_"
+    - (grafana_subpath | default('') | length > 0)
+  notify: Restart grafana
+
 - name: Configure Grafana renderer service URL
   ansible.builtin.ini_file:
     path: /etc/grafana/grafana.ini
