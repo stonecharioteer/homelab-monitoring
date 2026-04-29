@@ -8,10 +8,12 @@ prometheus_power_bind_address: 127.0.0.1
 prometheus_power_web_port: 9091
 prometheus_power_retention: 550d
 
-# Grafana listens on localhost:3000; Tailscale serve exposes it over HTTPS.
+# Grafana listens on localhost:3000; nginx reverse proxy exposes it.
+# Tailscale serve was removed — an exit node handles remote access.
 grafana_bind_address: 127.0.0.1
 grafana_internal_port: 3000
-grafana_tailscale_serve_enabled: true
+grafana_tailscale_serve_enabled: false
+grafana_public_domain: monitoring.home.arpa
 
 # Monitoring server writes ping/speedtest metrics here for node_exporter textfile collector.
 monitoring_custom_metrics_dir: /var/lib/node_exporter/textfile_collector
