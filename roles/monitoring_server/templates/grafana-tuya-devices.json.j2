@@ -1,0 +1,501 @@
+{
+  "id": null,
+  "uid": "tuya-devices",
+  "title": "{{ tuya_dashboard_title | default('Tuya Devices') }}",
+  "tags": [
+    "homelab",
+    "tuya",
+    "power"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "editable": true,
+  "graphTooltip": 0,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "room",
+        "label": "Room",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-power-prometheus"
+        },
+        "query": "label_values(tuya_device_info, room)",
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "device",
+        "label": "Device",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "homelab-power-prometheus"
+        },
+        "query": "label_values(tuya_device_info{room=~\"$room\"}, device)",
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Power Usage (Watts)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_power_watts * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Voltage (Volts)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "volt",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_voltage_volts * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Current (Amps)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "amp",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_current_amps * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Energy — Today (kWh so far)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_energy_kwh * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Devices Online",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_online * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Switch State",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_switch_state * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Energy — Rolling Hourly Consumption (kWh)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg_over_time(tuya_power_watts[1h]) / 1000 * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Energy — Daily Consumption (kWh)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(tuya_energy_joules_total[1d]) / 3.6e6 * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Energy — Total Since Collection (kWh)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tuya_energy_joules_total / 3.6e6 * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Energy — Last 7 Days (kWh)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 36
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(tuya_energy_joules_total[7d]) / 3.6e6 * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Energy — Last 30 Days (kWh)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homelab-power-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 36
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(tuya_energy_joules_total[30d]) / 3.6e6 * on(device_id) group_left(device, room) tuya_device_info{room=~\"$room\",device=~\"$device\"}",
+          "legendFormat": "{% raw %}{{room}} / {{device}}{% endraw %}"
+        }
+      ]
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "target": {
+          "limit": 100,
+          "matchAny": false,
+          "tags": [],
+          "type": "dashboard"
+        },
+        "type": "dashboard"
+      }
+    ]
+  },
+  "links": []
+}

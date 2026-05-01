@@ -18,6 +18,12 @@
     state: present
     update_cache: true
 
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+
 # --- Tailscale ---------------------------------------------------------------
 
 - name: Download Tailscale install script
@@ -312,7 +318,7 @@
       {{
         (grafana_root_url | default('') | trim)
         if (grafana_root_url | default('') | trim | length > 0)
-        else (grafana_scheme ~ '://' ~ grafana_public_domain ~ '/')
+        else (grafana_scheme ~ '://' ~ grafana_public_domain ~ '/' ~ (grafana_subpath | default('')) ~ ('/' if (grafana_subpath | default('') | length > 0) else ''))
       }}
     grafana_image_renderer_callback_url_effective: >-
       {{
@@ -340,6 +346,18 @@
     value: "{{ grafana_root_url_effective }}"
     mode: "0640"
   when: grafana_public_domain != "_"
+  notify: Restart grafana
+
+- name: Configure Grafana to serve from sub-path
+  ansible.builtin.ini_file:
+    path: /etc/grafana/grafana.ini
+    section: server
+    option: serve_from_sub_path
+    value: "true"
+    mode: "0640"
+  when:
+    - grafana_public_domain != "_"
+    - (grafana_subpath | default('') | length > 0)
   notify: Restart grafana
 
 - name: Configure Grafana renderer service URL
@@ -495,6 +513,18 @@
   when: grafana_dashboards_enabled
   notify: Restart grafana
 
+- name: Render Grafana Tuya devices dashboard
+  ansible.builtin.template:
+    src: grafana-tuya-devices.json.j2
+    dest: /var/lib/grafana/dashboards/tuya-devices.json
+    owner: grafana
+    group: grafana
+    mode: "0644"
+  when:
+    - grafana_dashboards_enabled
+    - tuya_exporter_enabled | default(true)
+  notify: Restart grafana
+
 - name: Render ping metrics collection script
   ansible.builtin.template:
     src: collect_ping_metrics.sh.j2
@@ -599,9 +629,59 @@
     - grafana_image_renderer_enable_service | bool
     - (grafana_image_renderer_install is defined and grafana_image_renderer_install is changed) or (grafana_image_renderer_update is defined and grafana_image_renderer_update is changed)
 
-- name: Configure Tailscale serve for Grafana
+# --- nginx reverse proxy -----------------------------------------------------
+
+- name: Ensure homelab web root exists
+  ansible.builtin.file:
+    path: /var/www/homelab
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render homelab landing page
+  ansible.builtin.template:
+    src: nginx-landing.html.j2
+    dest: /var/www/homelab/index.html
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render nginx homelab config
+  ansible.builtin.template:
+    src: nginx-homelab.conf.j2
+    dest: /etc/nginx/sites-available/homelab
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Remove stale nginx site configs
+  ansible.builtin.file:
+    path: "/etc/nginx/sites-enabled/{{ item }}"
+    state: absent
+  loop:
+    - default
+    - grafana
+  notify: Reload nginx
+
+- name: Enable nginx homelab site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/homelab
+    dest: /etc/nginx/sites-enabled/homelab
+    state: link
+    force: true
+  notify: Reload nginx
+
+- name: Ensure nginx is enabled and started
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+
+# --- Tailscale serve ---------------------------------------------------------
+
+- name: Configure Tailscale serve via nginx
   ansible.builtin.command:
-    cmd: tailscale serve --bg --https=443 http://{{ grafana_bind_address }}:{{ grafana_internal_port }}
+    cmd: tailscale serve --bg --https=443 http://{{ homelab_nginx_bind_address }}:{{ homelab_nginx_port }}
   register: tailscale_serve_result
   changed_when: "'already serving' not in (tailscale_serve_result.stderr | default(''))"
   when: grafana_tailscale_serve_enabled
@@ -612,11 +692,15 @@
 - name: Run ping metrics collection once
   ansible.builtin.command: "{{ monitoring_scripts_dir }}/collect_ping_metrics.sh {{ monitoring_custom_metrics_dir }}"
   changed_when: false
+  args:
+    creates: "{{ monitoring_custom_metrics_dir }}/ping.prom"
 
 - name: Run speedtest metrics collection once
   ansible.builtin.command: "{{ monitoring_scripts_dir }}/collect_speedtest_metrics.sh {{ monitoring_custom_metrics_dir }}"
   changed_when: false
   when: monitoring_speedtest_enabled
+  args:
+    creates: "{{ monitoring_custom_metrics_dir }}/speedtest.prom"
 
 - name: Validate textfile collector metric files
   ansible.builtin.shell: |

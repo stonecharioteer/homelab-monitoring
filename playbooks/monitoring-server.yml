@@ -10,3 +10,11 @@
         node_exporter_enable_battery_metrics: false
         node_exporter_textfile_collector_directory: "{{ monitoring_custom_metrics_dir }}"
     - monitoring_server
+    - role: tuya_exporter
+      vars:
+        # Optional: pre-populate switches.toml via ansible vars
+        # tuya_switches:
+        #   - id: bf...
+        #     name: Living Room
+        #     local_key: a1b2...
+        #     ip: 192.168.1.45

@@ -43,6 +43,8 @@ grafana_dashboards_enabled: true
 grafana_dashboard_provider_name: homelab
 grafana_dashboard_title: Homelab Overview
 
+tuya_dashboard_title: Tuya Devices
+
 # Grafana listens on localhost; Tailscale serve exposes it over HTTPS.
 grafana_bind_address: 127.0.0.1
 grafana_internal_port: 3000
@@ -87,3 +89,20 @@ monitoring_ping_power_cut_quorum: 2
 monitoring_speedtest_enabled: true
 monitoring_speedtest_interval: 1h
 monitoring_speedtest_timeout_seconds: 180
+
+# Tuya Prometheus Exporter
+# The exporter is deployed by the tuya-exporter playbook; these vars control
+# whether Prometheus scrapes it and on what address/port.
+tuya_exporter_enabled: true
+tuya_exporter_host: 127.0.0.1
+tuya_exporter_port: 8000
+
+# nginx reverse proxy
+# All services are served through nginx with URL prefixes:
+#   /          -> landing page
+#   /grafana/  -> Grafana
+#   /tuya/     -> Tuya exporter web UI
+homelab_nginx_bind_address: 127.0.0.1
+homelab_nginx_port: 8080
+grafana_subpath: "grafana"
+tuya_exporter_subpath: "/tuya"

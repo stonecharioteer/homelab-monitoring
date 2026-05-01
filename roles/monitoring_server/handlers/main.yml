@@ -19,3 +19,8 @@
     name: grafana-image-renderer
     state: restarted
 
+- name: Reload nginx
+  ansible.builtin.systemd:
+    name: nginx
+    state: reloaded
+
